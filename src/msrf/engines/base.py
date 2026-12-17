@@ -1,6 +1,6 @@
 """Engine base class and the ``@action`` decorator.
 
-An :class:`Engine` groups related security operations (SAST, proxy, IoT, ...).
+An :class:`Engine` groups related security operations (SAST, proxy, Network Security, ...).
 Individual operations are ordinary methods decorated with :func:`action`, which
 records lightweight metadata used to auto-expose them on both the CLI and the
 MCP server. This is the single extension point of msrf: to add a capability in

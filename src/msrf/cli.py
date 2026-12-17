@@ -37,7 +37,7 @@ err_console = Console(stderr=True)
 
 app = typer.Typer(
     name="msrf",
-    help="Unified Mobile & IoT SAST/DAST/pentest toolkit.",
+    help="Unified Android Mobile Security SAST/DAST/pentest toolkit.",
     no_args_is_help=True,
     add_completion=True,
 )

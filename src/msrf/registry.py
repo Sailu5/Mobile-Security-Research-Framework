@@ -76,7 +76,6 @@ def _load_builtins() -> None:
         emulator,
         findings,
         hooks,
-        iot,
         network,
         proxy,
         runtime,

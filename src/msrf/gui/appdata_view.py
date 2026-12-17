@@ -6,7 +6,7 @@ a table picker and a rows grid; shared_prefs XML shows key/value/type rows;
 other files show a text or hex preview.
 """
 from __future__ import annotations
-
+from .. import device as dev
 from typing import Any
 
 from PyQt6.QtCore import Qt
@@ -93,29 +93,101 @@ class AppDataView(QWidget):
     def _grab(self) -> None:
         pkg = self.package.text().strip()
         if not pkg:
+            self.host.status("Enter an application package name.", 5000)
             return
+
         device_id = self.device.currentData()
-        self.host.status(f"Grabbing data files for {pkg} …")
+
+        # Resolve the USB target to an actual connected ADB serial.
+        if device_id == "usb":
+            try:
+                devices = [
+                    d for d in dev.list_devices()
+                    if d.state == "device"
+                ]
+                serials = [d.serial for d in devices]
+
+                if "emulator-5554" in serials:
+                    device_id = "emulator-5554"
+                elif len(serials) == 1:
+                    device_id = serials[0]
+                elif not serials:
+                    raise RuntimeError("No ready Android device is connected.")
+                else:
+                    raise RuntimeError(
+                        "Multiple devices connected: "
+                        + ", ".join(serials)
+                        + ". The intended emulator-5554 was not found."
+                    )
+            except Exception as e:
+                self.host.status(f"Device selection failed: {e}", 8000)
+                return
+
+        # Clear previous results so old Simulator files cannot look like
+        # results from the current USB extraction.
+        self.files.clear()
+        self.table_combo.clear()
+        self.rows_table.clearContents()
+        self.rows_table.setRowCount(0)
+        self.kv_table.clearContents()
+        self.kv_table.setRowCount(0)
+        self.text_view.clear()
+        self._current = None
+
+        self.host.status(f"Grabbing data files for {pkg} ...")
+        self.grab_btn.setEnabled(False)
+
         self.host.submit(
-            lambda: self.host.engine("appdata").pull(pkg, device_id=device_id),
-            on_result=lambda d: self._grabbed(pkg),
-            on_error=lambda e: self.host.status(f"Grab failed: {e}", 8000),
+            lambda: self.host.engine("appdata").pull(
+                pkg, device_id=device_id
+            ),
+            on_result=lambda result: self._grabbed(pkg, result),
+            on_error=lambda e: self._grab_failed(e),
         )
 
-    def _grabbed(self, pkg: str) -> None:
+    def _grab_failed(self, error: Exception) -> None:
+        self.grab_btn.setEnabled(True)
+        self.host.status(f"Grab failed: {error}", 8000)
+
+    def _grabbed(self, pkg: str, result: dict) -> None:
+        self.grab_btn.setEnabled(True)
+
+        # Use only files returned by this particular pull operation.
+        pulled_files = set(result.get("files", []))
+
         self.host.submit(
             lambda: self.host.engine("appdata").databases(pkg),
-            on_result=self._list_files,
+            on_result=lambda data: self._list_files(data, pulled_files),
             on_error=lambda e: self.host.status(f"List failed: {e}", 8000),
         )
 
-    def _list_files(self, data: dict) -> None:
+
+    def _list_files(self, data: dict, pulled_files: set[str]) -> None:
         self.files.clear()
+
+        # Normalize Android/Linux and Windows path separators
+        # before comparing the pulled file paths.
+        normalized_pulled = {
+            str(path).replace("\\", "/")
+            for path in pulled_files
+        }
+
         for f in data.get("files", []):
-            item = QListWidgetItem(f"{f['rel']}   [{f['type']}]")
+            rel_path = str(f.get("rel", "")).replace("\\", "/")
+
+            if rel_path not in normalized_pulled:
+                continue
+
+            item = QListWidgetItem(
+                f"{f['rel']}   [{f['type']}]"
+            )
             item.setData(Qt.ItemDataRole.UserRole, f)
             self.files.addItem(item)
-        self.host.status(f"Grabbed {len(data.get('files', []))} file(s)", 6000)
+
+        self.host.status(
+            f"Retrieved {self.files.count()} file(s) from the selected target.",
+            6000,
+        )
 
     def _select_file(self) -> None:
         items = self.files.selectedItems()

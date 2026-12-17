@@ -1,0 +1,35 @@
+
+{
+  "name": "mobile-security-research-framework",
+  "version": "1.0.0",
+  "description": "Mobile Security Research Framework with Android application analysis, Frida instrumentation, and network security testing.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sailu5/Mobile-Security-Research-Framework.git"
+  },
+  "keywords": [
+    "mobile-security",
+    "android-security",
+    "application-security",
+    "frida",
+    "dynamic-analysis",
+    "network-security",
+    "penetration-testing"
+  ],
+  "author": "Keyur Aghao",
+  "contributors": [
+    "Sailaja Cherlopalli"
+  ],
+  "license": "GPL-3.0-only",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Sailu5/Mobile-Security-Research-Framework/issues"
+  },
+  "homepage": "https://github.com/Sailu5/Mobile-Security-Research-Framework#readme",
+  "dependencies": {
+    "frida-java-bridge": "^7.1.0"
+  },
+  "devDependencies": {
+    "frida-compile": "^19.1.0"
+  }
+}

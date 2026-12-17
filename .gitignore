@@ -41,3 +41,29 @@ Thumbs.db
 # Never commit reference PDFs (e.g. vendor user guides)
 *.pdf
 coresec_core-impact_userguide.pdf
+
+# Node.js dependencies
+/node_modules/
+
+# Local test databases
+/diva_runas_test.db
+/divanotes.db
+
+# Local Frida server binary
+/frida-server
+
+# Temporary Frida verification scripts and generated bundles
+/anti_frida_*_test.js
+/anti_frida_*_test.bundle.js
+/anti_frida_*_verify.js
+/anti_frida_*_verify.bundle.js
+/anti_frida_test_entry.js
+/bridge_test_*
+/compiler_test.bundle.js
+/java_bridge_smoke_test.*
+/msrf_java_test.*
+/python_compiler_test.bundle.js
+/test_java_bridge.py
+# Temporary Frida verification artifacts
+/anti_frida_test.*
+/anti_frida_verify.*

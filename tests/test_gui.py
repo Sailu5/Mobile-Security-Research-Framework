@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-
+from pathlib import Path
 import pytest
 
 # The GUI is optional; skip cleanly if PyQt6 isn't installed.
@@ -22,6 +22,10 @@ _WINDOWS: list[MainWindow] = []
 @pytest.fixture(scope="module")
 def qapp():
     app = QApplication.instance() or QApplication([])
+    app.setApplicationName("msrf")
+    app.setApplicationDisplayName("Mobile Security Research Framework")
+    app.setOrganizationName("msrf")
+    app.setApplicationVersion("test")
     yield app
     # Drain any outstanding workers before the module tears down.
     from PyQt6.QtCore import QThreadPool
@@ -56,13 +60,23 @@ def test_mainwindow_builds_all_tabs(qapp, tmp_path):
         "Dynamic (DAST)",
         "Emulator",
         "App Data",
-        "Proxy",
-        "Network",
-        "IoT",
+        "Network Security",
         "Findings",
         "Activity",
         "Settings",
         "Help",
+    ]
+    network_tabs = [
+        win.network_security_view.sections.tabText(i)
+        for i in range(win.network_security_view.sections.count())
+    ]
+
+    assert network_tabs == [
+        "Proxy",
+        "HTTP History",
+        "Intercept",
+        "Repeater",
+        "Network",
     ]
 
 
@@ -360,7 +374,7 @@ def test_drag_drop_loads_apk_into_static(qapp, tmp_path):
     win.dragEnterEvent(enter)
     assert enter.isAccepted()
     win.dropEvent(QDropEvent(pos, *args))
-    assert win.sast_view.path.text() == str(apk)
+    assert Path(win.sast_view.path.text()) == apk
     assert win.tabs.currentWidget() is win.sast_view
 
 
@@ -373,7 +387,7 @@ def test_dashboard_shows_engines_and_finding_charts(qapp, tmp_path):
     # feed known engine + findings data straight into the fill path
     dash._fill({
         "engines": {"sast": {"ready": True, "details": {"x": 1}},
-                    "iot": {"ready": False, "details": {"error": "no nmap"}}},
+                        "network Security": {"ready": False, "details": {"error": "not configured"}}},
         "findings": [
             {"severity": "high", "source": "sast"},
             {"severity": "high", "source": "sast"},

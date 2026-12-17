@@ -3,7 +3,7 @@
 A menu bar / tool bar / status bar application with a tabbed workspace over the
 msrf engines: a connection dashboard, static analysis (tabular, with an APK
 file browser), the inbuilt Frida hook library, dynamic/device control, traffic
-proxy, network setup, IoT recon, and help (including MCP setup). Engine calls run
+proxy, network setup, and help (including MCP setup). Engine calls run
 on worker threads so the UI stays responsive.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ import json
 import sys
 from collections.abc import Callable
 from typing import Any
-
+from .network_security_view import NetworkSecurityView
 from PyQt6.QtCore import Qt, QThreadPool, QTimer
 from PyQt6.QtGui import QAction, QFont
 from PyQt6.QtWidgets import (
@@ -52,7 +52,6 @@ from .sast_view import SASTView
 from .settings_view import SettingsView
 from .worker import Worker
 
-
 class OutputPane(QPlainTextEdit):
     """Read-only monospace log pane."""
 
@@ -81,6 +80,7 @@ def _button(text: str, primary: bool = False) -> QPushButton:
 class MainWindow(QMainWindow):
     def __init__(self, config: Config) -> None:
         super().__init__()
+        self._workers: list[Worker] = []
         self.config = config
         self.pool = QThreadPool.globalInstance()
         self._engines: dict[str, Any] = {}
@@ -120,9 +120,9 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(DastView(self), "Dynamic (DAST)")
         self.tabs.addTab(EmulatorView(self), "Emulator")
         self.tabs.addTab(AppDataView(self), "App Data")
-        self.tabs.addTab(self._tab_proxy(), "Proxy")
-        self.tabs.addTab(self._tab_network(), "Network")
-        self.tabs.addTab(self._tab_iot(), "IoT")
+        self.network_security_view = NetworkSecurityView(self)
+        self.tabs.addTab(self.network_security_view, "Network Security")
+
         self.tabs.addTab(self.findings_view, "Findings")
         self.tabs.addTab(ActivityView(self), "Activity")
         self.tabs.addTab(SettingsView(self), "Settings")
@@ -190,10 +190,22 @@ class MainWindow(QMainWindow):
                 on_error(e)
 
         worker = Worker(fn, *args, **kwargs)
+
+        # Keep the QRunnable alive until execution finishes.
+        self._workers.append(worker)
+
         worker.signals.result.connect(_res)
         worker.signals.error.connect(_err)
+
+        def cleanup_worker(w=worker):
+            if w in self._workers:
+                self._workers.remove(w)
+
+        worker.signals.finished.connect(cleanup_worker)
+
         if not quiet:
             worker.signals.finished.connect(lambda: self._set_busy(False))
+
         self.pool.start(worker)
 
     def _set_busy(self, busy: bool) -> None:
@@ -309,7 +321,7 @@ class MainWindow(QMainWindow):
         box.setText(
             f"<h2>Mobile Security Research Framework</h2>"
             f"<p>version {get_version()}</p>"
-            "<p>Unified, self-contained <b>Mobile &amp; IoT SAST / DAST / "
+
             "penetration-testing</b> toolkit.</p>"
             "<p>Bundles MobSF, Frida, objection, mitmproxy, nmap and binwalk behind "
             "one desktop app, a CLI and an MCP server.</p>"
@@ -441,50 +453,7 @@ class MainWindow(QMainWindow):
             on_result=out.log_json, on_error=lambda e: out.log(f"error: {e}")))
         return w
 
-    def _tab_iot(self) -> QWidget:
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        row = QHBoxLayout()
-        self.iot_target = QLineEdit()
-        self.iot_target.setPlaceholderText("target host or CIDR, e.g. 192.168.1.0/24")
-        self.iot_ports = QLineEdit()
-        self.iot_ports.setPlaceholderText("ports e.g. 1-1024")
-        self.iot_ports.setFixedWidth(150)
-        row.addWidget(self.iot_target, 1)
-        row.addWidget(self.iot_ports)
-        scan = _button("Port scan", primary=True)
-        disco = _button("Host discovery")
-        row.addWidget(scan)
-        row.addWidget(disco)
-        lay.addLayout(row)
-        frow = QHBoxLayout()
-        self.iot_fw = QLineEdit()
-        self.iot_fw.setPlaceholderText("firmware image path …")
-        fbrowse = _button("Browse")
-        fscan = _button("Firmware scan")
-        frow.addWidget(self.iot_fw, 1)
-        frow.addWidget(fbrowse)
-        frow.addWidget(fscan)
-        lay.addLayout(frow)
-        out = OutputPane()
-        lay.addWidget(out, 1)
 
-        def browse():
-            path, _ = QFileDialog.getOpenFileName(self, "Firmware image")
-            if path:
-                self.iot_fw.setText(path)
-
-        scan.clicked.connect(lambda: self.submit(
-            lambda: self.engine("iot").port_scan(self.iot_target.text().strip(), ports=self.iot_ports.text().strip() or None),
-            on_result=out.log_json, on_error=lambda e: out.log(f"error: {e}")))
-        disco.clicked.connect(lambda: self.submit(
-            lambda: self.engine("iot").host_discovery(self.iot_target.text().strip()),
-            on_result=out.log_json, on_error=lambda e: out.log(f"error: {e}")))
-        fbrowse.clicked.connect(browse)
-        fscan.clicked.connect(lambda: self.submit(
-            lambda: self.engine("iot").firmware_scan(self.iot_fw.text().strip()),
-            on_result=out.log_json, on_error=lambda e: out.log(f"error: {e}")))
-        return w
 
     def _actions_tab(self, engine_name: str, actions: list) -> QWidget:
         w = QWidget()

@@ -27,6 +27,7 @@ import os
 import time
 from pathlib import Path
 from typing import Any
+from unittest import result
 
 from ..config import Config
 from ..exceptions import CommandError, EngineError
@@ -121,6 +122,74 @@ class EmulatorEngine(Engine):
 
     def _adb(self) -> str | None:
         return self._tool("adb", "platform-tools")
+    @action("List installed Android virtual devices and their running state.")
+    def list_avds(self) -> dict[str, Any]:
+        emu = self._emulator()
+        adb = self._adb()
+
+        if not emu:
+            raise EngineError("emulator", "Android emulator executable not found.")
+
+        result = run([emu, "-list-avds"], check=False, timeout=30)
+
+        if result.returncode != 0:
+            raise EngineError("emulator", "Unable to list installed AVDs.")
+
+        names = [
+            line.strip()
+            for line in result.stdout.splitlines()
+            if line.strip()
+        ]
+
+        running: dict[str, dict[str, str]] = {}
+
+        if adb:
+            devices = run([adb, "devices"], check=False, timeout=30)
+
+            for line in devices.stdout.splitlines()[1:]:
+                parts = line.split()
+
+                if len(parts) < 2:
+                    continue
+
+                serial, state = parts[0], parts[1]
+
+                if not serial.startswith("emulator-") or state != "device":
+                    continue
+
+                avd_result = run(
+                    [adb, "-s", serial, "emu", "avd", "name"],
+                    check=False,
+                    timeout=10,
+                )
+
+                avd_name = next(
+                    (
+                        item.strip()
+                        for item in avd_result.stdout.splitlines()
+                        if item.strip() and item.strip() != "OK"
+                    ),
+                    None,
+                )
+
+                if avd_name:
+                    running[avd_name] = {
+                        "serial": serial,
+                        "state": state,
+                    }
+
+        return {
+            "count": len(names),
+            "avds": [
+                {
+                    "name": name,
+                    "running": name in running,
+                    "serial": running.get(name, {}).get("serial"),
+                    "state": running.get(name, {}).get("state"),
+                }
+                for name in names
+            ],
+        }
 
     def _image_pkg(self) -> str:
         if self._resolved_image:
@@ -144,8 +213,8 @@ class EmulatorEngine(Engine):
                 for line in devs.stdout.splitlines()
             )
             if running:
-                r = run([adb, "shell", "su", "-c", "id"], check=False)
-                rooted = "uid=0" in r.stdout
+                r = run([adb, "shell", "id"], check=False)
+                rooted = "uid=0(root)" in r.stdout
         return {
             "engine": self.name,
             "ready": bool(self._emulator() and self._avdmanager()),
@@ -272,7 +341,7 @@ class EmulatorEngine(Engine):
         if not self._avd_exists():
             raise EngineError("emulator", f"AVD {self.cfg.avd_name!r} does not exist; run setup.")
         # Normal, windowed launch (hardware-accelerated GPU when available).
-        args = [emu, "-avd", self.cfg.avd_name, "-gpu", "auto"]
+        args = [emu, "-avd", self.cfg.avd_name]
         if writable_system:
             # Only for rooting: Magisk/rootAVD patch the system image.
             args += ["-writable-system", "-no-snapshot"]

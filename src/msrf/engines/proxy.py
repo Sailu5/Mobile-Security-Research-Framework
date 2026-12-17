@@ -7,13 +7,14 @@ back to the analysis host (see the ``network`` engine for the device-side setup)
 """
 from __future__ import annotations
 
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
 from ..config import Config
 from ..exceptions import EngineError
-from ..platform_utils import require_tool, spawn, which
+from ..platform_utils import spawn, which
 from ..registry import register
 from .base import Engine, action
 
@@ -36,6 +37,7 @@ class ProxyEngine(Engine):
         super().__init__(config)
         self._pid_file = config.logs_dir / "mitmproxy.pid"
         self._meta_file = config.logs_dir / "mitmproxy.json"
+        self._control_file = config.logs_dir / "msrf-control.json"
 
     def preflight(self) -> dict[str, Any]:
         return {
@@ -97,8 +99,8 @@ class ProxyEngine(Engine):
         if self.is_running():
             return {"started": False, "already_running": True, "pid": self._read_pid()}
 
-        mitmdump = require_tool("mitmdump", hint=_MITM_HINT)
         self.config.ensure_dirs()
+        self._control_file.unlink(missing_ok=True)
         mode = mode or self.config.proxy.mode
         port = listen_port or self.config.proxy.listen_port
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -109,8 +111,28 @@ class ProxyEngine(Engine):
         )
         log_path = self.config.logs_dir / "mitmproxy.log"
 
+
+        log_path = self.config.logs_dir / "mitmproxy.log"
+
+        # MSRF live traffic addon
+        addon_path = (
+            Path(__file__).resolve().parents[1]
+            / "network_testing"
+            / "addon.py"
+        )
+
+        event_file = self.config.logs_dir / "traffic-events.jsonl"
+
+        if not addon_path.is_file():
+            raise EngineError(
+                "proxy",
+                f"MSRF traffic addon not found: {addon_path}",
+            )
+
         argv = [
-            mitmdump,
+            sys.executable,
+            "-c",
+            "from mitmproxy.tools.main import mitmdump; mitmdump()",
             "--mode",
             mode if mode != "regular" else "regular",
             "--listen-host",
@@ -121,17 +143,34 @@ class ProxyEngine(Engine):
             str(flow_path),
             "--set",
             "block_global=false",
+            "-s",
+            str(addon_path),
+            "--set",
+            f"msrf_events={event_file}",
+            "--set",
+            f"msrf_control_file={self._control_file}",
         ]
+
+
         proc = spawn(argv, stdout=log_path)
         self._pid_file.write_text(str(proc.pid))
+
         meta = {
             "pid": proc.pid,
+            "control_file": str(self._control_file),
             "mode": mode,
             "listen_host": self.config.proxy.listen_host,
-            "listen_port": port if mode != "wireguard" else self.config.proxy.wireguard_port,
+            "listen_port": (
+                port if mode != "wireguard"
+                else self.config.proxy.wireguard_port
+            ),
             "flow_file": str(flow_path),
             "log_file": str(log_path),
+            "events_file": str(event_file),
         }
+
+
+
         import json
 
         self._meta_file.write_text(json.dumps(meta, indent=2))
@@ -142,21 +181,46 @@ class ProxyEngine(Engine):
             raise EngineError("proxy", f"mitmproxy exited immediately.\n{tail}")
         return {"started": True, **meta}
 
+
     @action("Stop the background mitmproxy capture.", mutating=True)
     def stop_capture(self) -> dict[str, Any]:
         pid = self._read_pid()
+
         if pid is None or not self.is_running():
             self._pid_file.unlink(missing_ok=True)
+            self._control_file.unlink(missing_ok=True)
             return {"stopped": False, "reason": "not running"}
+
         if psutil is not None:
+            import contextlib
+
             try:
-                proc = psutil.Process(pid)
-                proc.terminate()
-                _, alive = psutil.wait_procs([proc], timeout=8)
-                for p in alive:
-                    p.kill()
+                parent = psutil.Process(pid)
+
+                # Collect the proxy process and all its child processes.
+                children = parent.children(recursive=True)
+                processes = children + [parent]
+
+                # Ask every process to stop.
+                for proc in processes:
+                    with contextlib.suppress(psutil.NoSuchProcess):
+                        proc.terminate()
+
+                # Wait for processes to exit.
+                _, alive = psutil.wait_procs(processes, timeout=8)
+
+                # Force-stop any processes that are still running.
+                for proc in alive:
+                    with contextlib.suppress(psutil.NoSuchProcess):
+                        proc.kill()
+
+                # Wait briefly for force-killed processes to exit.
+                if alive:
+                    psutil.wait_procs(alive, timeout=3)
+
             except psutil.NoSuchProcess:
                 pass
+
         else:  # pragma: no cover
             import contextlib
             import os
@@ -164,7 +228,9 @@ class ProxyEngine(Engine):
 
             with contextlib.suppress(OSError):
                 os.kill(pid, signal.SIGTERM)
+
         self._pid_file.unlink(missing_ok=True)
+        self._control_file.unlink(missing_ok=True)
         return {"stopped": True, "pid": pid}
 
     @action("Report mitmproxy capture status and metadata.")

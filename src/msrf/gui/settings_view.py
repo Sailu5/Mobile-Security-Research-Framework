@@ -116,7 +116,7 @@ class SettingsView(QWidget):
         ef = QFormLayout(emu)
         self.emu_avd = QLineEdit()
         ef.addRow("AVD name:", self.emu_avd)
-        self.emu_api = _spin(7, 35)
+        self.emu_api = _spin(7, 36)
         ef.addRow("API level:", self.emu_api)
         self.emu_image = QComboBox()
         self.emu_image.addItems(["google_apis", "google_apis_playstore", "default"])

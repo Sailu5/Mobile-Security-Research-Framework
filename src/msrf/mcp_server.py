@@ -26,13 +26,14 @@ def build_server(config: Config) -> FastMCP:
     mcp = FastMCP(
         name="msrf",
         instructions=(
-            "msrf is a unified, self-contained Mobile & IoT SAST/DAST/pentest "
-            "toolkit. Every capability is exposed here as a tool named "
-            "<engine>_<action> across engines: sast (static analysis, in-process, "
-            "no server needed), dast (Frida devices/dynamic), hooks (20+ inbuilt "
-            "Frida payloads), runtime (objection), proxy (mitmproxy incl. "
-            "WireGuard), network (device interception setup), iot (nmap/binwalk), "
-            "and sim (built-in device/Frida simulator needing nothing attached). "
+            "msrf is a unified, self-contained Android Mobile Security "
+            "SAST/DAST/pentest toolkit. Every capability is exposed here as "
+            "a tool named <engine>_<action> across engines: appdata "
+            "(application data analysis), sast (static analysis, in-process), "
+            "dast (Frida devices/dynamic), hooks (Frida payloads), "
+            "runtime (objection), proxy (mitmproxy), network "
+            "(device interception setup), emulator (Android emulator management), "
+            "findings (security findings), and sim (built-in device/Frida simulator). "
             "Use for AUTHORISED security testing only. "
             "Discover the full surface with 'msrf_capabilities'; check readiness "
             "with 'msrf_preflight'. Static analysis is direct/in-process: just "

@@ -7,7 +7,7 @@ from msrf.engines.base import Engine
 from msrf.exceptions import ConfigurationError
 from msrf.registry import all_engines, engine_names, get_engine
 
-EXPECTED = {"sast", "dast", "hooks", "runtime", "proxy", "network", "iot", "sim"}
+EXPECTED = {"sast", "dast", "hooks", "runtime", "proxy", "network", "sim"}
 
 
 def test_all_builtin_engines_registered():

@@ -82,11 +82,8 @@ def analyze(
     path = Path(app_path).expanduser()
     if not path.is_file():
         raise EngineError("sast", f"File not found: {path}")
-    ext = path.suffix.lower()
-    ensure_configured(env, prepare)
 
-    from django.conf import settings
-    from mobsf.MobSF.views.scanning import add_to_recent_scan, handle_uploaded_file
+    ext = path.suffix.lower()
 
     if ext in _ANDROID_EXTS:
         scan_type = "apk"
@@ -97,6 +94,11 @@ def analyze(
             "sast",
             f"Unsupported file type {ext!r}. Direct analysis supports .apk and .ipa.",
         )
+
+    ensure_configured(env, prepare)
+
+    from django.conf import settings
+    from mobsf.MobSF.views.scanning import add_to_recent_scan, handle_uploaded_file
 
     with path.open("rb") as handle:
         checksum = handle_uploaded_file(handle, ext)
@@ -126,8 +128,11 @@ def _base_app_dic(checksum: str, path: Path, settings) -> dict[str, Any]:
         "app_name": path.name,
         "md5": checksum,
         "app_dir": Path(settings.UPLD_DIR) / checksum,
+        "md5_hash": checksum,
+        "app_dirp": Path(settings.UPLD_DIR) / checksum,
         "tools_dir": (Path(settings.BASE_DIR) / "StaticAnalyzer" / "tools").as_posix(),
         "icon_path": "",
+        "file_name": path.name,
     }
 
 

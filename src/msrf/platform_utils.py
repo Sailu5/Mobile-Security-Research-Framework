@@ -195,8 +195,10 @@ def run(
             cwd=str(cwd) if cwd else None,
             env=merged_env,
             input=input_text,
-            capture_output=True,
+                        capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             check=False,
         )
@@ -266,6 +268,8 @@ def run_logged(
             stderr=subprocess.STDOUT,
             stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
         )
         if input_text is not None and proc.stdin is not None:

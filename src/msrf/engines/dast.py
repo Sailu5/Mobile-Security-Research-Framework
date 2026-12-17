@@ -71,6 +71,49 @@ class DASTEngine(Engine):
             out.append({"id": d.id, "name": d.name, "type": d.type})
         return {"devices": out}
 
+    @action("List connected Android targets from ADB and Frida.")
+    def targets(self) -> dict[str, Any]:
+        """Return ADB serials and Frida device IDs separately."""
+
+        result: dict[str, Any] = {
+            "adb_devices": [],
+            "frida_devices": [],
+        }
+
+        # ADB inventory
+        try:
+            result["adb_devices"] = [
+                {
+                    "serial": d.serial,
+                    "state": d.state,
+                    "model": d.model,
+                }
+                for d in dev.list_devices()
+            ]
+        except Exception as exc:
+            result["adb_error"] = str(exc)
+
+        # Frida inventory
+        try:
+            if frida is None:
+                raise ToolNotFoundError(
+                    "dast",
+                    "Python Frida package is not available.",
+                )
+
+            result["frida_devices"] = [
+                {
+                    "id": d.id,
+                    "name": d.name,
+                    "type": d.type,
+                }
+                for d in frida.enumerate_devices()
+            ]
+        except Exception as exc:
+            result["frida_error"] = str(exc)
+
+        return result
+
     @action("List running processes on a device via Frida.")
     def processes(self, device_id: str | None = None) -> dict[str, Any]:
         f = _require_frida()
@@ -142,27 +185,37 @@ class DASTEngine(Engine):
             "started": True,
         }
 
+
     # -- MobSF dynamic analysis ------------------------------------------
+
+    def _ensure_mobsf_running(self) -> dict[str, Any]:
+        """Start MobSF if needed and wait until its API is ready."""
+        return self.server.start(wait=True)
 
     @action("List apps available for MobSF dynamic analysis.")
     def dynamic_apps(self) -> dict[str, Any]:
-        with self.server.client() as client:
+        self._ensure_mobsf_running()
+        with self.server.client(engine="dast") as client:
             return client.dynamic_get_apps()
 
     @action("Start a MobSF dynamic-analysis session for a scan hash.", mutating=True)
     def dynamic_start(self, scan_hash: str) -> dict[str, Any]:
-        with self.server.client() as client:
+        self._ensure_mobsf_running()
+        with self.server.client(engine="dast") as client:
             return client.dynamic_start(scan_hash)
 
     @action("Stop the MobSF dynamic-analysis session for a scan hash.", mutating=True)
     def dynamic_stop(self, scan_hash: str) -> dict[str, Any]:
-        with self.server.client() as client:
+        self._ensure_mobsf_running()
+        with self.server.client(engine="dast") as client:
             return client.dynamic_stop(scan_hash)
 
     @action("Fetch the MobSF dynamic-analysis JSON report for a scan hash.")
     def dynamic_report(self, scan_hash: str) -> dict[str, Any]:
-        with self.server.client() as client:
+        self._ensure_mobsf_running()
+        with self.server.client(engine="dast") as client:
             return client.dynamic_report_json(scan_hash)
+
 
     # -- on-device techniques (adb) --------------------------------------
 

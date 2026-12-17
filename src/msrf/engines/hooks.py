@@ -10,10 +10,15 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import shutil
+import subprocess
+import tempfile
 import time
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
+
+from django.db.models import manager
 
 from ..config import Config
 from ..exceptions import EngineError, ToolNotFoundError
@@ -30,6 +35,151 @@ except Exception:  # pragma: no cover
 DEFAULT_DUMMY_PACKAGE = "jakhar.aseem.diva"
 
 _PARAM_RE = re.compile(r"\{\{(\w+)\}\}")
+_MOBSF_RPC_SOURCE = r"""
+rpc.exports = {
+    getLoadedClasses: function(pattern) {
+        var classes = Java.enumerateLoadedClassesSync();
+
+        if (pattern) {
+            var regex = new RegExp(pattern.replace(/^\/|\/[gimsuy]*$/g, ""), "i");
+            classes = classes.filter(function(name) {
+                return regex.test(name);
+            });
+        }
+
+        return classes.sort();
+    },
+
+    getMethods: function(className, pattern) {
+        var klass = Java.use(className);
+        var methods = klass.class.getDeclaredMethods();
+        var names = [];
+
+        try {
+            methods.forEach(function(method) {
+                var name = method.getName();
+                if (!pattern || new RegExp(
+                    pattern.replace(/^\/|\/[gimsuy]*$/g, ""), "i"
+                ).test(name)) {
+                    names.push(name);
+                }
+            });
+        } finally {
+            klass.$dispose();
+        }
+
+        return Array.from(new Set(names)).sort();
+    },
+
+    getImplementations: function(className, methodName) {
+        var klass = Java.use(className);
+        var results = [];
+
+        try {
+            var overloads = klass[methodName].overloads;
+
+            overloads.forEach(function(overload) {
+                var args = overload.argumentTypes.map(function(type) {
+                    return type.className;
+                });
+
+                results.push(
+                    className + "." + methodName +
+                    "(" + args.join(", ") + "): " +
+                    overload.returnType.className
+                );
+            });
+        } finally {
+            klass.$dispose();
+        }
+
+        return results;
+    }
+};
+"""
+def _compile_java_bridge(source: str) -> str:
+    """Bundle frida-java-bridge into Java-based Frida scripts."""
+
+    # Native-only scripts do not need the Java bridge.
+    if not re.search(r"\bJava\s*\.", source):
+        return source
+
+    project_root = Path(__file__).resolve().parents[3]
+
+    node = shutil.which("node")
+    compiler = (
+        project_root
+        / "node_modules"
+        / "frida-compile"
+        / "dist"
+        / "cli.js"
+    )
+
+    if not node:
+        raise EngineError("hooks", "Node.js was not found in PATH.")
+
+    if not compiler.is_file():
+        raise EngineError(
+            "hooks",
+            f"frida-compile was not found: {compiler}",
+        )
+
+    with tempfile.TemporaryDirectory(
+        prefix=".msrf-frida-",
+        dir=project_root,
+    ) as temp_dir:
+        temp_path = Path(temp_dir)
+        entry = temp_path / "entry.js"
+        output = temp_path / "bundle.js"
+
+        wrapper = (
+            "import Java from 'frida-java-bridge';\n"
+            "globalThis.Java = Java;\n"
+        )
+
+        entry.write_text(
+            wrapper + source,
+            encoding="utf-8",
+        )
+
+        result = subprocess.run(
+            [
+                node,
+                str(compiler),
+                str(entry),
+                "-o",
+                str(output),
+                "-B",
+                "iife",
+                "-T",
+                "none",
+                "-S",
+            ],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+
+        if result.returncode != 0:
+            diagnostic = "\n".join(
+                part.strip()
+                for part in (result.stderr, result.stdout)
+                if part and part.strip()
+            )
+
+            if not diagnostic:
+                diagnostic = (
+                    f"frida-compile exited with code "
+                    f"{result.returncode} without output."
+                )
+            raise EngineError(
+                "hooks",
+                "Frida Java bridge compilation failed:\n"
+                + diagnostic,
+            )
+
+        return output.read_text(encoding="utf-8")
 
 
 @register
@@ -205,8 +355,176 @@ class HooksEngine(Engine):
             result["path"] = saved["path"]
         return result
 
-    # -- testing ----------------------------------------------------------
 
+    # -- testing ----------------------------------------------------------
+    @action(
+        "Run MobSF Android RPC inspection against a target application.",
+        mutating=True,
+    )
+
+    def _get_frida_device(self, device_id: str | None = None):
+        """Connect to the rooted Android emulator's Frida Server."""
+
+        if frida is None:
+            raise ToolNotFoundError(
+                "frida",
+                "Install with pip install frida."
+            )
+
+        adb = shutil.which("adb")
+        if not adb:
+            raise EngineError("hooks", "ADB executable not found.")
+
+        # The UI's emulator ID is an ADB serial, not necessarily
+        # a Frida device ID.
+        serial = device_id or "emulator-5554"
+
+        try:
+            subprocess.run(
+                [adb, "-s", serial, "forward",
+                 "tcp:27042", "tcp:27042"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+
+            manager = frida.get_device_manager()
+            address = "127.0.0.1:27042"
+
+            # Reuse an existing remote connection if available.
+            device = next(
+                (
+                    d for d in manager.enumerate_devices()
+                    if d.id == address
+                ),
+                None,
+            )
+
+            if device is None:
+                device = manager.add_remote_device(address)
+
+            # Verify actual communication with Frida Server.
+            device.enumerate_processes()
+
+            return device
+
+        except Exception as exc:
+            raise EngineError(
+                "hooks",
+                "Unable to establish Frida Server connection: "
+                f"{type(exc).__name__}: {exc}"
+            ) from exc
+
+    def rpc(
+        self,
+        rpc_method: str = "getLoadedClasses",
+        rpc_args: list[Any] | None = None,
+        package: str = DEFAULT_DUMMY_PACKAGE,
+        device_id: str | None = None,
+        spawn: bool = True,
+    ) -> dict[str, Any]:
+        """Execute one of the MobSF Android RPC inspection exports."""
+
+        allowed = {
+            "getLoadedClasses",
+            "getMethods",
+            "getImplementations",
+        }
+        if rpc_method not in allowed:
+            raise EngineError(
+                "hooks",
+                f"Unsupported RPC method: {rpc_method}",
+            )
+
+        if frida is None:
+            raise ToolNotFoundError(
+                "frida",
+                "Install with 'pip install frida'.",
+            )
+
+        args = rpc_args or []
+
+        expected = {
+            "getLoadedClasses": (0, 1),
+            "getMethods": (1, 2),
+            "getImplementations": (2, 2),
+        }
+        minimum, maximum = expected[rpc_method]
+        if not minimum <= len(args) <= maximum:
+            raise EngineError(
+                "hooks",
+                f"{rpc_method} expects {minimum}"
+                + (f" to {maximum}" if maximum != minimum else "")
+                + " argument(s).",
+            )
+
+        if device_id:
+            manager = frida.get_device_manager()
+            device = manager.get_device_by_id(device_id, 10000)
+        else:
+            device = frida.get_usb_device(timeout=10)
+
+        pid = None
+        session = None
+        resumed = False
+        script = None
+
+        try:
+            if spawn:
+                pid = device.spawn([package])
+                session = device.attach(pid)
+            else:
+                session = device.attach(package)
+
+            source = _compile_java_bridge(_MOBSF_RPC_SOURCE)
+            script = session.create_script(source)
+            script.load()
+
+            if spawn and pid is not None:
+                device.resume(pid)
+                resumed = True
+
+            exports = script.exports_sync
+            rpc_function = getattr(exports, rpc_method)
+            result = rpc_function(*args)
+
+            return {
+                "package": package,
+                "rpc_method": rpc_method,
+                "arguments": args,
+                "result": result,
+                "count": len(result) if isinstance(result, list) else 1,
+                "loaded": True,
+            }
+
+        except frida.ProcessNotFoundError as exc:
+            raise EngineError(
+                "hooks",
+                f"App {package!r} not found on device. ({exc})",
+            ) from exc
+        except frida.ServerNotRunningError as exc:
+            raise EngineError(
+                "hooks",
+                "frida-server is not running on the device.",
+            ) from exc
+        except Exception as exc:
+            raise EngineError(
+                "hooks",
+                f"RPC execution failed: {type(exc).__name__}: {exc}",
+            ) from exc
+        finally:
+            if script is not None:
+                with contextlib.suppress(Exception):
+                    script.unload()
+
+            if session is not None:
+                with contextlib.suppress(Exception):
+                    session.detach()
+
+            if spawn and pid is not None and not resumed:
+                with contextlib.suppress(Exception):
+                    device.kill(pid)
     @action(
         "Test a Frida payload against a target app (default: DIVA) and capture output.",
         mutating=True,
@@ -255,6 +573,14 @@ class HooksEngine(Engine):
             from .. import mobsf_scripts
 
             source = mobsf_scripts.read_script(mobsf_script)
+            if "{{CLASSES}}" in source:
+                import json
+
+                classes = [f"{package}.MainActivity"]
+                source = source.replace(
+                    "{{CLASSES}}",
+                    json.dumps(classes),
+                )
         elif script_path:
             source = Path(script_path).expanduser().read_text(encoding="utf-8")
         else:
@@ -280,11 +606,7 @@ class HooksEngine(Engine):
         if frida is None:
             raise ToolNotFoundError("frida", "Install with 'pip install frida'.")
 
-        device = (
-            frida.get_usb_device(timeout=10)
-            if not device_id
-            else frida.get_device(device_id)
-        )
+        device = self._get_frida_device(device_id)
 
         messages: list[dict[str, Any]] = []
         errors: list[dict[str, Any]] = []
@@ -308,6 +630,7 @@ class HooksEngine(Engine):
                 session = device.attach(pid)
             else:
                 session = device.attach(package)
+            source = _compile_java_bridge(source)
             script = session.create_script(source)
             script.on("message", on_message)
             script.load()
@@ -328,7 +651,9 @@ class HooksEngine(Engine):
                 "Run 'dast provision-frida-server' first.",
             ) from exc
         except Exception as exc:
-            raise EngineError("hooks", f"Injection failed: {exc}") from exc
+            import traceback
+            raise EngineError("hooks", f"Injection failed: {type(exc).__name__}\n"
+                              f"{traceback.format_exc()}",) from exc
         finally:
             if session is not None:
                 with contextlib.suppress(Exception):

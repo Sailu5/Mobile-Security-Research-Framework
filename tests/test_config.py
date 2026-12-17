@@ -8,6 +8,10 @@ from msrf.exceptions import ConfigurationError
 
 def test_defaults(tmp_path, monkeypatch):
     monkeypatch.delenv("MSRF_CONFIG", raising=False)
+    monkeypatch.setattr(
+    "msrf.config.DEFAULT_CONFIG_PATH",
+    tmp_path / "missing-config.toml",
+)
     cfg = load_config(workspace=tmp_path)
     assert cfg.workspace == tmp_path
     assert cfg.mobsf.port == 8000

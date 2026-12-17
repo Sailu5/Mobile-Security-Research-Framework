@@ -23,9 +23,10 @@ class MobSFClient:
         timeout: Per-request timeout in seconds.
     """
 
-    def __init__(self, base_url: str, api_key: str, timeout: float = 300.0) -> None:
+    def __init__(self, base_url: str, api_key: str, timeout: float = 300.0,engine: str = "sast") -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
+        self.engine = engine
         self._client = httpx.Client(
             base_url=self.base_url,
             headers={"Authorization": api_key},
@@ -51,10 +52,10 @@ class MobSFClient:
         except httpx.HTTPStatusError as exc:
             body = exc.response.text[:500]
             raise EngineError(
-                "sast", f"MobSF {path} failed ({exc.response.status_code}): {body}"
+                self.engine, f"MobSF {path} failed ({exc.response.status_code}): {body}"
             ) from exc
         except httpx.HTTPError as exc:
-            raise EngineError("sast", f"MobSF {path} request error: {exc}") from exc
+            raise EngineError(self.engine, f"MobSF {path} request error: {exc}") from exc
 
     def _get(self, path: str, **kwargs: Any) -> httpx.Response:
         try:
@@ -64,10 +65,10 @@ class MobSFClient:
         except httpx.HTTPStatusError as exc:
             body = exc.response.text[:500]
             raise EngineError(
-                "sast", f"MobSF {path} failed ({exc.response.status_code}): {body}"
+                self.engine, f"MobSF {path} failed ({exc.response.status_code}): {body}"
             ) from exc
         except httpx.HTTPError as exc:
-            raise EngineError("sast", f"MobSF {path} request error: {exc}") from exc
+            raise EngineError(self.engine, f"MobSF {path} request error: {exc}") from exc
 
     # -- API surface -----------------------------------------------------
 
@@ -83,7 +84,7 @@ class MobSFClient:
         """Upload an APK/IPA/APPX/ZIP; returns ``{hash, scan_type, file_name}``."""
         path = Path(file_path)
         if not path.is_file():
-            raise EngineError("sast", f"File not found: {path}")
+            raise EngineError(self.engine, f"File not found: {path}")
         with path.open("rb") as handle:
             files = {"file": (path.name, handle, "application/octet-stream")}
             resp = self._post("/api/v1/upload", files=files)
@@ -121,7 +122,7 @@ class MobSFClient:
                     "'brew install wkhtmltopdf') to enable PDF reports; JSON and "
                     "scorecard reports work without it."
                 )
-            raise EngineError("sast", f"PDF generation failed: {detail}.{hint}")
+            raise EngineError(self.engine, f"PDF generation failed: {detail}.{hint}")
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(resp.content)

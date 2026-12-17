@@ -44,7 +44,7 @@ def main() -> int:
         body = f"Release {version}. See CHANGELOG.md for details."
     header = (
         f"## Mobile Security Research Framework {version}\n\n"
-        "Self-contained Mobile & IoT SAST / DAST / pentest toolkit "
+        "Self-contained Android Mobile Security SAST / DAST / pentest toolkit "
         "(desktop app + CLI + MCP server).\n\n"
         "### Download\n\n"
         "Windows: run `MSRF-<version>-setup.exe`, or unzip `MSRF-windows-x86_64.zip`. "

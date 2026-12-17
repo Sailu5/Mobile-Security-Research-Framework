@@ -74,6 +74,7 @@ class EmulatorView(QWidget):
         self._tail_timer.start(500)
         self._clock = QTimer(self)
         self._clock.timeout.connect(self._update_activity)
+        self._refresh_avds()
 
     # -- layout ----------------------------------------------------------
 
@@ -99,7 +100,7 @@ class EmulatorView(QWidget):
         self.api = QComboBox()
         # API 7 (Android 2.1) .. 35 (Android 15). Not every level has every
         # image/ABI; setup picks the closest one that exists and says so.
-        self.api.addItems([str(i) for i in range(7, 36)])
+        self.api.addItems([str(i) for i in range(7, 37)])
         self.api.setCurrentText("33")
         grid.addWidget(self.api, 0, 1)
         grid.addWidget(QLabel("Image:"), 0, 2)
@@ -118,7 +119,17 @@ class EmulatorView(QWidget):
         create_btn.setToolTip("Install the SDK + system image and create the virtual device")
         create_btn.clicked.connect(lambda: self._run("setup"))
         grid.addWidget(create_btn, 0, 8)
-        self._busy_buttons += [list_btn, create_btn]
+
+        grid.addWidget(QLabel("Installed AVD:"), 1, 0)
+        self.avd = QComboBox()
+        self.avd.setMinimumWidth(220)
+        grid.addWidget(self.avd, 1, 1, 1, 3)
+
+        refresh_avds = QPushButton("Refresh AVDs")
+        refresh_avds.clicked.connect(self._refresh_avds)
+        grid.addWidget(refresh_avds, 1, 7)
+
+        self._busy_buttons += [list_btn, create_btn, refresh_avds]
         lay.addWidget(dev)
 
         # 2. Run
@@ -202,6 +213,15 @@ class EmulatorView(QWidget):
             b.clicked.connect(lambda _=False, m=method: self._run(m))
             arow.addWidget(b)
             self._busy_buttons.append(b)
+        writable_btn = QPushButton("Launch Writable System")
+        writable_btn.setToolTip(
+            "Launch the selected AVD with -writable-system and -no-snapshot"
+        )
+        writable_btn.clicked.connect(
+            lambda _=False: self._run("start", writable_system=True)
+        )
+        arow.addWidget(writable_btn)
+        self._busy_buttons.append(writable_btn)
         self.headless = QCheckBox("Launch without window (headless)")
         arow.addWidget(self.headless)
         arow.addStretch(1)
@@ -230,6 +250,38 @@ class EmulatorView(QWidget):
         self.advanced.setVisible(False)
         lay.addWidget(self.advanced)
 
+    def _refresh_avds(self) -> None:
+        self.host.submit(
+            lambda: self.host.engine("emulator").list_avds(),
+            on_result=self._avds_loaded,
+            on_error=lambda e: self.output.appendPlainText(
+                f"AVD discovery failed: {e}"
+            ),
+            label="Emulator: list installed AVDs",
+        )
+
+    def _avds_loaded(self, result: dict[str, Any]) -> None:
+        previous = self.avd.currentData()
+        if previous is None:
+            previous = self.host.config.emulator.avd_name
+
+        self.avd.clear()
+
+        for item in result.get("avds", []):
+            name = item["name"]
+            label = name + (" (running)" if item.get("running") else "")
+            self.avd.addItem(label, name)
+
+        index = self.avd.findData(previous)
+        if index < 0:
+            index = self.avd.findData("Pixel_6")
+        if index >= 0:
+            self.avd.setCurrentIndex(index)
+
+        self.output.appendPlainText(
+            f"Discovered {result.get('count', 0)} installed AVD(s)."
+        )
+
     def _toggle_advanced(self, on: bool) -> None:
         self.advanced.setVisible(on)
         self.adv_toggle.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
@@ -238,6 +290,7 @@ class EmulatorView(QWidget):
 
     def _apply_cfg(self) -> None:
         c = self.host.config.emulator
+        c.avd_name = self.avd.currentData() or self.avd.currentText()
         c.api_level = int(self.api.currentText())
         c.image_type = self.image.currentText()
         c.abi = self.abi.currentText()
@@ -249,7 +302,9 @@ class EmulatorView(QWidget):
         sid = self._begin(title)
         self.host.status(f"Emulator: {title}")
         self.host.submit(
-            lambda: getattr(self.host.engine("emulator"), method)(**kwargs),
+            lambda: getattr(self.host.engine("emulator"), method)(
+    **kwargs
+),
             on_result=lambda d, s=sid: self._done(s, d, None),
             on_error=lambda e, s=sid: self._done(s, None, e),
             label=f"Emulator: {method}", params=kwargs or None,

@@ -318,8 +318,8 @@ class MobSFServer:
         self._pid_file.unlink(missing_ok=True)
         return {"stopped": True, "pid": pid}
 
-    def client(self) -> MobSFClient:
-        return MobSFClient(self.mobsf.url, self.api_key())
+    def client(self,engine:str ="sast") -> MobSFClient:
+        return MobSFClient(self.mobsf.url, self.api_key(), engine=engine,)
 
 
 @register

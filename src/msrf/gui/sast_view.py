@@ -6,7 +6,10 @@ trackers, URLs/domains, secrets, components) and lets the user browse the app's
 internal files and view their contents. All engine calls run on worker threads
 so the UI stays smooth.
 """
+
 from __future__ import annotations
+import json
+import plistlib
 
 from typing import Any
 
@@ -29,6 +32,7 @@ from PyQt6.QtWidgets import (
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
+    QStackedWidget,
 )
 
 from . import theme
@@ -125,8 +129,39 @@ class SASTView(QWidget):
         self.summary.setStyleSheet("padding:4px;")
         lay.addWidget(self.summary)
 
+                # Platform selector
+        platform_bar = QHBoxLayout()
+        self.android_btn = QPushButton("Android")
+        self.ios_btn = QPushButton("iOS")
+
+        self.android_btn.setCheckable(True)
+        self.ios_btn.setCheckable(True)
+        self.android_btn.setChecked(True)
+
+        platform_bar.addWidget(self.android_btn)
+        platform_bar.addWidget(self.ios_btn)
+        platform_bar.addStretch(1)
+        lay.addLayout(platform_bar)
+
+        # Keep self.tabs as the Android workspace for existing tests/API.
         self.tabs = QTabWidget()
-        lay.addWidget(self.tabs, 1)
+
+        # Dedicated iOS workspace.
+        self.ios_tabs = QTabWidget()
+
+        # Switch between the two report workspaces.
+        self.platform_stack = QStackedWidget()
+        self.platform_stack.addWidget(self.tabs)
+        self.platform_stack.addWidget(self.ios_tabs)
+
+        lay.addWidget(self.platform_stack, 1)
+
+        self.android_btn.clicked.connect(
+            lambda: self._select_platform("android")
+        )
+        self.ios_btn.clicked.connect(
+            lambda: self._select_platform("ios")
+        )
 
         self.t_overview = _Table(["Property", "Value"])
         self.t_findings = _Table(["Severity", "Category", "Issue", "Description"])
@@ -177,11 +212,90 @@ class SASTView(QWidget):
         self.tabs.addTab(self.t_ios, "iOS")
         self.tabs.addTab(self._build_files_tab(), "Files")
         self.tabs.addTab(self.raw_view, "Raw JSON")
+        self._build_ios_tabs()
 
         open_btn.clicked.connect(self._open)
         self.scan_btn.clicked.connect(self._scan)
         self.onestep_btn.clicked.connect(self._one_step)
         self.export_btn.clicked.connect(self._export)
+
+    def _select_platform(self, platform: str) -> None:
+        is_android = platform == "android"
+
+        self.platform_stack.setCurrentIndex(0 if is_android else 1)
+        self.android_btn.setChecked(is_android)
+        self.ios_btn.setChecked(not is_android)
+
+    def _build_ios_tabs(self) -> None:
+        self.ios_overview = _Table(["Property", "Value"])
+        self.ios_findings = _Table(
+            ["Category", "Severity", "Issue", "Description"]
+        )
+        self.ios_permissions = _Table(
+            ["Privacy Key", "Status", "Usage Description", "Detail"]
+        )
+        self.ios_certificate = _Table(
+            ["Check", "Status", "Severity", "Description"]
+        )
+        self.ios_manifest = _Table(
+            ["Section", "Property", "Value"]
+        )
+        self.ios_network = _Table(
+            ["Category", "Severity", "Finding", "Detail"]
+        )
+        self.ios_code = _Table(
+            ["Severity", "Rule", "Standards", "Files"]
+        )
+        self.ios_binary = _Table(
+            ["Library / Binary", "Check", "Status", "Severity", "Description"]
+        )
+        self.ios_api = _Table(
+            ["API", "Description", "Files"]
+        )
+        self.ios_trackers = _Table(
+            ["Tracker", "Categories"]
+        )
+        self.ios_urls = _Table(
+            ["Type", "Value", "Location"]
+        )
+        self.ios_secrets = _Table(
+            ["Extracted value", "Source / Detail"]
+        )
+        self.ios_strings = _Table(
+            ["Source", "String"]
+        )
+        self.ios_files = _Table(
+            ["Category", "File", "Description"]
+        )
+
+        self.ios_raw_json = QPlainTextEdit()
+        self.ios_raw_json.setReadOnly(True)
+        self.ios_raw_json.setLineWrapMode(
+            QPlainTextEdit.LineWrapMode.NoWrap
+        )
+
+        sections = [
+            (self.ios_overview, "Overview"),
+            (self.ios_findings, "Findings"),
+            (self.ios_permissions, "Permissions"),
+            (self.ios_certificate, "Certificate & Signing"),
+            (self.ios_manifest, "Manifest"),
+            (self.ios_network, "Network Security"),
+            (self.ios_code, "Code Analysis"),
+            (self.ios_binary, "Binary & Libraries"),
+            (self.ios_api, "API Analysis"),
+            (self.ios_trackers, "Trackers"),
+            (self.ios_urls, "URLs / Domains / Email"),
+            (self.ios_secrets, "Secrets"),
+            (self.ios_strings, "Strings"),
+            (self.ios_raw_json, "Raw JSON"),
+        ]
+
+        for widget, title in sections:
+            self.ios_tabs.addTab(widget, title)
+            self.ios_tabs.addTab(self.ios_files, "Files")
+            self.ios_tabs.addTab(self.ios_raw_json, "Raw JSON")
+
 
     def _build_files_tab(self) -> QWidget:
         w = QWidget()
@@ -272,9 +386,25 @@ class SASTView(QWidget):
             on_error=self._scan_failed,
         )
 
+
     def _populate(self, ctx: dict) -> None:
+        """Route the report to the correct platform workspace."""
         self.scan_btn.setEnabled(True)
         self.export_btn.setEnabled(True)
+
+        scan_type = str(ctx.get("scan_type", "")).lower()
+
+        if scan_type == "ipa":
+            self._populate_ios(ctx)
+        else:
+            self._populate_android(ctx)
+
+
+    def _populate_android(self, ctx: dict) -> None:
+        """Populate the existing Android SAST workspace."""
+        self.scan_btn.setEnabled(True)
+        self.export_btn.setEnabled(True)
+
         appsec = ctx.get("appsec") or {}
         self.summary.setText(
             f"{ctx.get('file_name')}  ·  {ctx.get('package_name')}  ·  "
@@ -283,6 +413,7 @@ class SASTView(QWidget):
             f"WARN {len(appsec.get('warning', []) or [])}  "
             f"INFO {len(appsec.get('info', []) or [])}"
         )
+
         self._fill_overview(ctx)
         self._fill_findings(appsec)
         self._fill_permissions(ctx)
@@ -305,23 +436,1236 @@ class SASTView(QWidget):
         self._fill_components(ctx)
         self._fill_ios(ctx)
         self._fill_files(ctx.get("files") or [])
-        import json as _json
 
+        import json as _json
         self.raw_view.setPlainText(_json.dumps(ctx, indent=2, default=str))
+
         self.host.status(
             f"Analysis complete: score {appsec.get('security_score')}/100", 8000
         )
-        # Auto-collect the findings into the central Findings store.
+
+        # Auto-collect findings into the central Findings store.
         if self._hash and hasattr(self.host, "import_scan_findings"):
             self.host.import_scan_findings(self._hash)
+
+
+    def _populate_ios(self, ctx: dict) -> None:
+        """Populate the iOS SAST workspace."""
+        self.scan_btn.setEnabled(True)
+        self.export_btn.setEnabled(True)
+
+        appsec = ctx.get("appsec") or {}
+
+        self.summary.setText(
+            f"{ctx.get('file_name')}  ·  {ctx.get('bundle_id')}  ·  "
+            f"security score {appsec.get('security_score')}/100  ·  "
+            f"HIGH {len(appsec.get('high', []) or [])}  "
+            f"WARN {len(appsec.get('warning', []) or [])}  "
+            f"INFO {len(appsec.get('info', []) or [])}"
+        )
+
+        self._select_platform("ios")
+        self._fill_ios_overview(ctx)
+
+        self._fill_ios_findings(appsec)
+        self._fill_ios_permissions(ctx.get("permissions") or {})
+        self._fill_ios_certificate(ctx)
+        self._fill_ios_manifest(ctx)
+        self._fill_ios_network(ctx)
+        self._fill_ios_code(ctx)
+        self._fill_ios_binary(ctx)
+        self._fill_ios_api(ctx)
+        self._fill_ios_trackers(ctx)
+        self._fill_ios_urls(ctx)
+        self._fill_ios_secrets(ctx)
+        self._fill_ios_strings(ctx)
+        self._fill_ios_files(ctx)
+        self._fill_ios_raw_json(ctx)
+
+        self.host.status(
+            f"iOS analysis complete: score "
+            f"{appsec.get('security_score')}/100",
+            8000,
+        )
+
+
+
+    def _fill_ios_overview(self, ctx: dict) -> None:
+        """Display the main metadata from an IPA report."""
+
+        table = self.ios_overview
+        appsec = ctx.get("appsec") or {}
+        binary_info = ctx.get("binary_info") or {}
+
+        rows = [
+            ("File name", ctx.get("file_name") or appsec.get("file_name")),
+            ("App name", ctx.get("app_name") or appsec.get("app_name")),
+            ("Bundle ID", ctx.get("bundle_id")),
+            ("App type", ctx.get("app_type")),
+            ("Version", ctx.get("app_version") or appsec.get("version_name")),
+            ("Build", ctx.get("build")),
+            ("SDK", ctx.get("sdk_name")),
+            ("Platform", ctx.get("platform")),
+            ("Minimum iOS version", ctx.get("min_os_version")),
+            ("Supported platforms", ctx.get("bundle_supported_platforms")),
+            ("Binary information / Architecture", binary_info),
+            ("File size", ctx.get("size")),
+            ("MD5", ctx.get("md5") or appsec.get("hash")),
+            ("SHA1", ctx.get("sha1")),
+            ("SHA256", ctx.get("sha256")),
+            ("Security score", appsec.get("security_score")),
+        ]
+
+        # Prevent Qt sorting from moving rows while their cells are populated.
+        sorting_enabled = table.isSortingEnabled()
+        table.setSortingEnabled(False)
+
+        try:
+            table.setRowCount(0)
+
+            for key, value in rows:
+                if value is None or value == "":
+                    value = "Not available"
+
+                row = table.rowCount()
+                table.insertRow(row)
+
+                table.setItem(row, 0, QTableWidgetItem(str(key)))
+                table.setItem(row, 1, QTableWidgetItem(_clean(value)))
+
+        finally:
+            table.setSortingEnabled(sorting_enabled)
+
+    def _fill_ios_findings(self, appsec: dict) -> None:
+        """Populate iOS findings from MobSF appsec data."""
+
+        table = self.ios_findings
+
+        severity_order = (
+            ("high", "HIGH"),
+            ("warning", "WARNING"),
+            ("info", "INFO"),
+            ("secure", "SECURE"),
+            ("hotspot", "HOTSPOT"),
+        )
+
+        rows = []
+
+        for category, severity in severity_order:
+            entries = appsec.get(category) or []
+
+            # MobSF normally returns a list, but handle unexpected values safely.
+            if isinstance(entries, dict):
+                entries = [entries]
+            elif not isinstance(entries, (list, tuple)):
+                entries = [entries]
+
+            for entry in entries:
+                if isinstance(entry, dict):
+                    section = (
+                        entry.get("section")
+                        or entry.get("category")
+                        or entry.get("source")
+                        or "General"
+                    )
+                    title = (
+                        entry.get("title")
+                        or entry.get("name")
+                        or entry.get("issue")
+                        or "Untitled finding"
+                    )
+                    description = (
+                        entry.get("description")
+                        or entry.get("detail")
+                        or entry.get("details")
+                        or ""
+                    )
+                else:
+                    section = "General"
+                    title = entry
+                    description = ""
+
+                rows.append([
+                    _clean(section),
+                    severity,
+                    _clean(title),
+                    _clean(description),
+                ])
+
+        table.fill(rows, sev_col=1)
+
+
+    def _fill_ios_permissions(self, permissions: dict) -> None:
+        """Populate iOS privacy permissions from MobSF report data."""
+
+        table = self.ios_permissions
+        rows = []
+
+        if not isinstance(permissions, dict):
+            permissions = {}
+
+        for privacy_key, details in permissions.items():
+            if isinstance(details, dict):
+                status = details.get("status") or "Not available"
+                usage = details.get("info") or "Not available"
+                description = details.get("description") or "Not available"
+            else:
+                status = "Not available"
+                usage = str(details) if details else "Not available"
+                description = "Not available"
+
+            rows.append([
+                _clean(privacy_key),
+                _clean(status),
+                _clean(usage),
+                _clean(description),
+            ])
+
+        table.fill(rows)
+
+
+    def _fill_ios_certificate(self, ctx: dict) -> None:
+        """Populate iOS binary-signing and certificate/key file analysis."""
+
+        table = self.ios_certificate
+        rows = []
+
+        # Binary-level security and code-signature checks.
+        dylib_analysis = ctx.get("dylib_analysis") or []
+
+        if isinstance(dylib_analysis, dict):
+            dylib_analysis = [dylib_analysis]
+
+        for binary in dylib_analysis:
+            if not isinstance(binary, dict):
+                continue
+
+            binary_name = binary.get("name") or "Unknown binary"
+
+            for check_name, result in binary.items():
+                if check_name == "name" or not isinstance(result, dict):
+                    continue
+
+                status_value = next(
+                    (
+                        value for key, value in result.items()
+                        if key not in ("severity", "description")
+                    ),
+                    None,
+                )
+
+                severity = result.get("severity") or "info"
+                description = result.get("description") or ""
+
+                if isinstance(status_value, bool):
+                    status = "Present" if status_value else "Absent"
+                elif status_value is None:
+                    status = "Not available"
+                else:
+                    status = str(status_value)
+
+                rows.append([
+                    _clean(binary_name),
+                    _clean(check_name.replace("_", " ").title()),
+                    status,
+                    _clean(severity).upper(),
+                    _clean(description),
+                ])
+
+        # Certificate/key files detected inside the IPA.
+        file_analysis = ctx.get("file_analysis") or []
+
+        if isinstance(file_analysis, dict):
+            file_analysis = [file_analysis]
+
+        for section in file_analysis:
+            if not isinstance(section, dict):
+                continue
+
+            issue = section.get("issue") or "File analysis"
+            files = section.get("files") or []
+
+            if isinstance(files, dict):
+                files = [files]
+
+            for file_entry in files:
+                if not isinstance(file_entry, dict):
+                    continue
+
+                file_path = file_entry.get("file_path") or "Unknown file"
+
+                rows.append([
+                    _clean(issue),
+                    "Detected file",
+                    "Found",
+                    "INFO",
+                    _clean(file_path),
+                ])
+
+        table.fill(rows, sev_col=3)
+
+
+    def _fill_ios_manifest(self, ctx: dict) -> None:
+        """Populate iOS manifest information from the MobSF IPA report."""
+
+        table = self.ios_manifest
+        rows = []
+
+        # Parse Info.plist XML.
+        info_plist = ctx.get("info_plist")
+        plist_data = {}
+
+        if isinstance(info_plist, dict):
+            plist_data = info_plist
+        elif isinstance(info_plist, (str, bytes)):
+            try:
+                raw = (
+                    info_plist.encode("utf-8")
+                    if isinstance(info_plist, str)
+                    else info_plist
+                )
+                plist_data = plistlib.loads(raw)
+            except (ValueError, TypeError, plistlib.InvalidFileException):
+                plist_data = {}
+
+        if isinstance(plist_data, dict):
+            for key, value in plist_data.items():
+                rows.append([
+                    "Info.plist",
+                    _clean(key),
+                    _clean(value),
+                ])
+
+        # Registered custom URL schemes.
+        url_types = ctx.get("bundle_url_types") or []
+
+        if isinstance(url_types, dict):
+            url_types = [url_types]
+
+        for index, url_type in enumerate(url_types):
+            if not isinstance(url_type, dict):
+                continue
+
+            url_name = url_type.get("CFBundleURLName") or "Unnamed URL type"
+            schemes = url_type.get("CFBundleURLSchemes") or []
+
+            if not isinstance(schemes, (list, tuple)):
+                schemes = [schemes]
+
+            for scheme in schemes:
+                rows.append([
+                    "URL Type",
+                    _clean(url_name),
+                    _clean(scheme),
+                ])
+
+        # Supported Apple platforms.
+        platforms = ctx.get("bundle_supported_platforms") or []
+
+        if not isinstance(platforms, (list, tuple)):
+            platforms = [platforms]
+
+        for platform in platforms:
+            rows.append([
+                "Supported Platform",
+                "Platform",
+                _clean(platform),
+            ])
+
+        # Entitlements, only when MobSF actually provides them.
+        entitlements = ctx.get("entitlements")
+
+        if isinstance(entitlements, dict):
+            for key, value in entitlements.items():
+                rows.append([
+                    "Entitlements",
+                    _clean(key),
+                    _clean(value),
+                ])
+        elif entitlements:
+            rows.append([
+                "Entitlements",
+                "Available data",
+                _clean(entitlements),
+            ])
+        else:
+            rows.append([
+                "Entitlements",
+                "Availability",
+                "Not provided by MobSF report",
+            ])
+
+        table.fill(rows)
+
+
+    def _fill_ios_network(self, ctx: dict) -> None:
+        """Populate iOS ATS, domain, URL and Firebase analysis."""
+
+        table = self.ios_network
+        rows = []
+
+        # App Transport Security findings.
+        ats_analysis = ctx.get("ats_analysis") or {}
+        ats_findings = (
+            ats_analysis.get("ats_findings", [])
+            if isinstance(ats_analysis, dict)
+            else []
+        )
+
+        if isinstance(ats_findings, dict):
+            ats_findings = [ats_findings]
+
+        for finding in ats_findings:
+            if not isinstance(finding, dict):
+                continue
+
+            rows.append([
+                "App Transport Security",
+                _clean(finding.get("severity") or "INFO").upper(),
+                _clean(finding.get("issue") or "ATS finding"),
+                _clean(finding.get("description") or ""),
+            ])
+
+        # Detected domains.
+        domains = ctx.get("domains") or {}
+
+        if isinstance(domains, dict):
+            for domain, details in domains.items():
+                if isinstance(details, dict):
+                    description = details.get("description") or details
+                    severity = details.get("severity") or "INFO"
+                else:
+                    description = details
+                    severity = "INFO"
+
+                rows.append([
+                    "Domain",
+                    _clean(severity).upper(),
+                    _clean(domain),
+                    _clean(description),
+                ])
+
+        elif isinstance(domains, (list, tuple)):
+            for domain in domains:
+                rows.append([
+                    "Domain",
+                    "INFO",
+                    _clean(domain),
+                    "",
+                ])
+
+        # Extracted URL candidates and their source files.
+        url_groups = ctx.get("urls") or []
+
+        if isinstance(url_groups, dict):
+            url_groups = [url_groups]
+
+        for group in url_groups:
+            if not isinstance(group, dict):
+                continue
+
+            source_path = group.get("path") or "Unknown source"
+            extracted_urls = group.get("urls") or []
+
+            if not isinstance(extracted_urls, (list, tuple)):
+                extracted_urls = [extracted_urls]
+
+            for url in extracted_urls:
+                rows.append([
+                    "Extracted URL candidate",
+                    "INFO",
+                    _clean(url),
+                    _clean(source_path),
+                ])
+
+        # Firebase endpoints.
+        firebase_urls = ctx.get("firebase_urls") or []
+
+        if isinstance(firebase_urls, dict):
+            firebase_urls = [firebase_urls]
+
+        for firebase in firebase_urls:
+            if isinstance(firebase, dict):
+                value = (
+                    firebase.get("url")
+                    or firebase.get("name")
+                    or firebase.get("value")
+                    or str(firebase)
+                )
+                severity = firebase.get("severity") or "INFO"
+                description = firebase.get("description") or ""
+            else:
+                value = firebase
+                severity = "INFO"
+                description = ""
+
+            rows.append([
+                "Firebase",
+                _clean(severity).upper(),
+                _clean(value),
+                _clean(description),
+            ])
+
+        table.fill(rows, sev_col=1)
+
+
+    def _fill_ios_code(self, ctx: dict) -> None:
+        """Populate iOS code-analysis findings returned by MobSF."""
+
+        table = self.ios_code
+        code_analysis = ctx.get("code_analysis") or {}
+
+        if not isinstance(code_analysis, dict):
+            code_analysis = {}
+
+        findings = code_analysis.get("findings") or {}
+        rows = []
+
+        if isinstance(findings, dict):
+            for category, items in findings.items():
+                if isinstance(items, dict):
+                    items = [items]
+                elif not isinstance(items, (list, tuple)):
+                    items = [items]
+
+                for item in items:
+                    if isinstance(item, dict):
+                        severity = item.get("severity") or "INFO"
+                        rule = (
+                            item.get("rule")
+                            or item.get("title")
+                            or item.get("issue")
+                            or category
+                        )
+                        standards = (
+                            item.get("standards")
+                            or item.get("owasp")
+                            or item.get("cwe")
+                            or ""
+                        )
+                        files = (
+                            item.get("files")
+                            or item.get("file_path")
+                            or item.get("path")
+                            or ""
+                        )
+                    else:
+                        severity = "INFO"
+                        rule = item
+                        standards = ""
+                        files = ""
+
+                    rows.append([
+                        _clean(severity).upper(),
+                        _clean(rule),
+                        _clean(standards),
+                        _clean(files),
+                    ])
+
+        elif isinstance(findings, (list, tuple)):
+            for item in findings:
+                if not isinstance(item, dict):
+                    continue
+
+                rows.append([
+                    _clean(item.get("severity") or "INFO").upper(),
+                    _clean(
+                        item.get("rule")
+                        or item.get("title")
+                        or item.get("issue")
+                        or "Code analysis finding"
+                    ),
+                    _clean(
+                        item.get("standards")
+                        or item.get("owasp")
+                        or item.get("cwe")
+                        or ""
+                    ),
+                    _clean(
+                        item.get("files")
+                        or item.get("file_path")
+                        or item.get("path")
+                        or ""
+                    ),
+                ])
+
+        if not rows:
+            rows.append([
+                "INFO",
+                "No code-analysis findings returned by MobSF",
+                "",
+                "Analysis data unavailable or empty",
+            ])
+
+        table.fill(rows, sev_col=0)
+
+
+    def _fill_ios_binary(self, ctx: dict) -> None:
+        """Populate iOS binary, Mach-O, dylib and library analysis."""
+
+        table = self.ios_binary
+        rows = []
+
+        # Main executable architecture information.
+        binary_info = ctx.get("binary_info") or {}
+
+        if isinstance(binary_info, dict) and binary_info:
+            for key, value in binary_info.items():
+                rows.append([
+                    "Main executable",
+                    _clean(key),
+                    _clean(value),
+                    "INFO",
+                    "Binary information reported by MobSF",
+                ])
+
+        # Binary and Mach-O analysis.
+        for section_name in ("binary_analysis", "macho_analysis"):
+            section = ctx.get(section_name) or {}
+
+            if isinstance(section, dict):
+                findings = section.get("findings") or {}
+                summary = section.get("summary") or {}
+
+                for category, items in (
+                    list(findings.items()) if isinstance(findings, dict) else []
+                ):
+                    if isinstance(items, dict):
+                        items = [items]
+                    elif not isinstance(items, (list, tuple)):
+                        items = [items]
+
+                    for item in items:
+                        if isinstance(item, dict):
+                            rows.append([
+                                section_name,
+                                _clean(category),
+                                _clean(item.get("status") or item.get("value") or ""),
+                                _clean(item.get("severity") or "INFO").upper(),
+                                _clean(
+                                    item.get("description")
+                                    or item.get("issue")
+                                    or item.get("title")
+                                    or item
+                                ),
+                            ])
+                        else:
+                            rows.append([
+                                section_name,
+                                _clean(category),
+                                _clean(item),
+                                "INFO",
+                                "",
+                            ])
+
+                if isinstance(summary, dict):
+                    for key, value in summary.items():
+                        rows.append([
+                            section_name,
+                            f"Summary: {_clean(key)}",
+                            _clean(value),
+                            "INFO",
+                            "MobSF analysis summary",
+                        ])
+
+                if not findings and not summary:
+                    rows.append([
+                        section_name,
+                        "Analysis result",
+                        "No results returned",
+                        "INFO",
+                        "MobSF returned no data for this section",
+                    ])
+
+            else:
+                rows.append([
+                    section_name,
+                    "Analysis result",
+                    "No results returned",
+                    "INFO",
+                    "MobSF returned no data for this section",
+                ])
+
+        # Individual dynamic library / binary security checks.
+        dylib_analysis = ctx.get("dylib_analysis") or []
+
+        if isinstance(dylib_analysis, dict):
+            dylib_analysis = [dylib_analysis]
+
+        if isinstance(dylib_analysis, (list, tuple)):
+            for binary in dylib_analysis:
+                if not isinstance(binary, dict):
+                    continue
+
+                binary_name = (
+                    binary.get("name")
+                    or binary.get("path")
+                    or "Unknown binary"
+                )
+
+                for check_name, result in binary.items():
+                    if check_name in ("name", "path"):
+                        continue
+
+                    if isinstance(result, dict):
+                        status_value = next(
+                            (
+                                value
+                                for key, value in result.items()
+                                if key not in ("severity", "description")
+                            ),
+                            "",
+                        )
+
+                        if isinstance(status_value, bool):
+                            status = "Yes" if status_value else "No"
+                        else:
+                            status = _clean(status_value)
+
+                        rows.append([
+                            _clean(binary_name),
+                            _clean(check_name),
+                            status,
+                            _clean(result.get("severity") or "INFO").upper(),
+                            _clean(result.get("description") or ""),
+                        ])
+                    else:
+                        rows.append([
+                            _clean(binary_name),
+                            _clean(check_name),
+                            _clean(result),
+                            "INFO",
+                            "",
+                        ])
+
+        if not dylib_analysis:
+            rows.append([
+                "Dynamic libraries",
+                "Analysis result",
+                "No results returned",
+                "INFO",
+                "MobSF returned no dynamic library analysis",
+            ])
+
+        # Framework analysis.
+        framework_analysis = ctx.get("framework_analysis") or []
+
+        if isinstance(framework_analysis, dict):
+            framework_analysis = [framework_analysis]
+
+        if isinstance(framework_analysis, (list, tuple)):
+            if not framework_analysis:
+                rows.append([
+                    "Framework analysis",
+                    "Analysis result",
+                    "No results returned",
+                    "INFO",
+                    "MobSF returned no framework analysis results",
+                ])
+            else:
+                for framework in framework_analysis:
+                    if isinstance(framework, dict):
+                        name = (
+                            framework.get("name")
+                            or framework.get("framework")
+                            or "Detected framework"
+                        )
+                        description = framework.get("description") or framework
+                    else:
+                        name = _clean(framework)
+                        description = ""
+
+                    rows.append([
+                        "Framework",
+                        _clean(name),
+                        "Detected",
+                        "INFO",
+                        _clean(description),
+                    ])
+
+        # Detected libraries.
+        libraries = ctx.get("libraries") or []
+
+        if isinstance(libraries, dict):
+            libraries = [libraries]
+
+        if isinstance(libraries, (list, tuple)):
+            if not libraries:
+                rows.append([
+                    "Libraries",
+                    "Detection result",
+                    "No libraries returned",
+                    "INFO",
+                    "MobSF did not return detected library information",
+                ])
+            else:
+                for library in libraries:
+                    if isinstance(library, dict):
+                        name = (
+                            library.get("name")
+                            or library.get("library")
+                            or library.get("package")
+                            or "Unknown library"
+                        )
+                        version = library.get("version") or ""
+                        description = library.get("description") or ""
+                    else:
+                        name = _clean(library)
+                        version = ""
+                        description = ""
+
+                    rows.append([
+                        "Library",
+                        _clean(name),
+                        _clean(version) or "Version unknown",
+                        "INFO",
+                        _clean(description),
+                    ])
+
+        table.fill(rows, sev_col=3)
+
+
+    def _fill_ios_api(self, ctx: dict) -> None:
+        """Populate iOS API analysis returned by MobSF."""
+
+        table = self.ios_api
+        api_data = ctx.get("ios_api") or {}
+        rows = []
+
+        if isinstance(api_data, dict):
+            for api_name, details in api_data.items():
+                if isinstance(details, dict):
+                    description = (
+                        details.get("description")
+                        or details.get("detail")
+                        or details.get("details")
+                        or ""
+                    )
+
+                    files = (
+                        details.get("files")
+                        or details.get("file_path")
+                        or details.get("path")
+                        or ""
+                    )
+
+                    name = (
+                        details.get("api")
+                        or details.get("name")
+                        or details.get("method")
+                        or api_name
+                    )
+
+                elif isinstance(details, (list, tuple)):
+                    name = api_name
+                    description = ""
+                    files = ", ".join(_clean(item) for item in details)
+
+                else:
+                    name = api_name
+                    description = details
+                    files = ""
+
+                rows.append([
+                    _clean(name),
+                    _clean(description),
+                    _clean(files),
+                ])
+
+        elif isinstance(api_data, (list, tuple)):
+            for item in api_data:
+                if isinstance(item, dict):
+                    rows.append([
+                        _clean(
+                            item.get("api")
+                            or item.get("name")
+                            or item.get("method")
+                            or "Unknown API"
+                        ),
+                        _clean(
+                            item.get("description")
+                            or item.get("detail")
+                            or item.get("details")
+                            or ""
+                        ),
+                        _clean(
+                            item.get("files")
+                            or item.get("file_path")
+                            or item.get("path")
+                            or ""
+                        ),
+                    ])
+                else:
+                    rows.append([
+                        _clean(item),
+                        "",
+                        "",
+                    ])
+
+        if not rows:
+            rows.append([
+                "No API analysis data returned by MobSF",
+                "API analysis results are unavailable or empty.",
+                "",
+            ])
+
+        table.fill(rows)
+
+
+    def _fill_ios_trackers(self, ctx: dict) -> None:
+        """Populate iOS tracker analysis returned by MobSF."""
+
+        table = self.ios_trackers
+        tracker_data = ctx.get("trackers") or {}
+
+        if not isinstance(tracker_data, dict):
+            tracker_data = {}
+
+        detected = tracker_data.get("detected_trackers", 0)
+        total = tracker_data.get("total_trackers", 0)
+        trackers = tracker_data.get("trackers") or []
+
+        rows = []
+
+        if isinstance(trackers, dict):
+            trackers = list(trackers.values())
+
+        if isinstance(trackers, (list, tuple)):
+            for tracker in trackers:
+                if isinstance(tracker, dict):
+                    name = (
+                        tracker.get("name")
+                        or tracker.get("tracker")
+                        or tracker.get("company")
+                        or "Unknown tracker"
+                    )
+
+                    categories = (
+                        tracker.get("categories")
+                        or tracker.get("category")
+                        or tracker.get("network_signature")
+                        or ""
+                    )
+
+                    if isinstance(categories, (list, tuple)):
+                        categories = ", ".join(
+                            _clean(category) for category in categories
+                        )
+
+                    rows.append([
+                        _clean(name),
+                        _clean(categories),
+                    ])
+
+        if not rows:
+            rows.append([
+                f"No trackers detected ({detected}/{total} signatures checked)",
+                "No tracker details returned by MobSF",
+            ])
+
+        table.fill(rows)
+
+
+    def _fill_ios_urls(self, ctx: dict) -> None:
+        """Populate iOS URLs, domains and email addresses."""
+
+        table = self.ios_urls
+        rows = []
+
+        # Extracted URLs and their source files.
+        url_groups = ctx.get("urls") or []
+
+        if isinstance(url_groups, dict):
+            url_groups = [url_groups]
+
+        for group in url_groups:
+            if not isinstance(group, dict):
+                continue
+
+            source = group.get("path") or "Unknown source"
+            urls = group.get("urls") or []
+
+            if not isinstance(urls, (list, tuple)):
+                urls = [urls]
+
+            for url in urls:
+                rows.append([
+                    "URL candidate",
+                    _clean(url),
+                    _clean(source),
+                ])
+
+        # Detected domains.
+        domains = ctx.get("domains") or {}
+
+        if isinstance(domains, dict):
+            for domain, details in domains.items():
+                rows.append([
+                    "Domain",
+                    _clean(domain),
+                    _clean(details),
+                ])
+
+        elif isinstance(domains, (list, tuple)):
+            for domain in domains:
+                rows.append([
+                    "Domain",
+                    _clean(domain),
+                    "",
+                ])
+
+        # Extracted email addresses and their source files.
+        email_groups = ctx.get("emails") or []
+
+        if isinstance(email_groups, dict):
+            email_groups = [email_groups]
+
+        for group in email_groups:
+            if not isinstance(group, dict):
+                continue
+
+            source = group.get("path") or "Unknown source"
+            emails = group.get("emails") or []
+
+            if not isinstance(emails, (list, tuple)):
+                emails = [emails]
+
+            for email in emails:
+                rows.append([
+                    "Email",
+                    _clean(email),
+                    _clean(source),
+                ])
+
+        if not rows:
+            rows.append([
+                "No URL, domain or email data returned by MobSF",
+                "",
+                "",
+            ])
+
+        table.fill(rows)
+
+
+    def _fill_ios_secrets(self, ctx: dict) -> None:
+        """Populate potential iOS secret candidates returned by MobSF."""
+
+        table = self.ios_secrets
+        secrets = ctx.get("secrets") or []
+        rows = []
+
+        if isinstance(secrets, dict):
+            secrets = [secrets]
+
+        if isinstance(secrets, (list, tuple)):
+            for item in secrets:
+                if isinstance(item, dict):
+                    value = (
+                        item.get("value")
+                        or item.get("secret")
+                        or item.get("match")
+                        or item.get("data")
+                        or ""
+                    )
+
+                    source = (
+                        item.get("file_path")
+                        or item.get("path")
+                        or item.get("file")
+                        or item.get("description")
+                        or ""
+                    )
+
+                    if not value:
+                        value = str(item)
+
+                else:
+                    value = item
+                    source = ""
+
+                rows.append([
+                    _clean(value),
+                    _clean(source),
+                ])
+
+        if not rows:
+            rows.append([
+                "No secret candidates returned by MobSF",
+                "",
+            ])
+
+        table.fill(rows)
+
+
+    def _fill_ios_strings(self, ctx: dict) -> None:
+        """Populate extracted iOS strings returned by MobSF."""
+
+        table = self.ios_strings
+        strings = ctx.get("strings") or []
+        rows = []
+
+        if isinstance(strings, dict):
+            strings = [strings]
+
+        if isinstance(strings, (list, tuple)):
+            for item in strings:
+                if isinstance(item, dict):
+                    value = (
+                        item.get("string")
+                        or item.get("value")
+                        or item.get("text")
+                        or ""
+                    )
+
+                    source = (
+                        item.get("file_path")
+                        or item.get("path")
+                        or item.get("file")
+                        or ""
+                    )
+
+                    if not value:
+                        value = str(item)
+
+                else:
+                    value = item
+                    source = ""
+
+                rows.append([
+                    _clean(source),
+                    _clean(value),
+                ])
+
+        if not rows:
+            rows.append([
+                "",
+                "No extracted strings returned by MobSF",
+            ])
+
+        table.fill(rows)
+
+
+    def _fill_ios_files(self, ctx: dict) -> None:
+        """Populate iOS file inventory and file-analysis findings."""
+
+        table = self.ios_files
+        rows = []
+
+        # File inventory.
+        files = ctx.get("files") or []
+
+        if isinstance(files, dict):
+            files = list(files.keys())
+
+        if isinstance(files, (list, tuple)):
+            for file_path in files:
+                rows.append([
+                    "IPA File",
+                    _clean(file_path),
+                    "",
+                ])
+
+        # MobSF file-analysis findings.
+        file_analysis = ctx.get("file_analysis") or []
+
+        if isinstance(file_analysis, dict):
+            file_analysis = [file_analysis]
+
+        if isinstance(file_analysis, (list, tuple)):
+            for group in file_analysis:
+                if not isinstance(group, dict):
+                    continue
+
+                category = (
+                    group.get("issue")
+                    or group.get("title")
+                    or group.get("name")
+                    or "File analysis"
+                )
+
+                description = (
+                    group.get("description")
+                    or group.get("detail")
+                    or ""
+                )
+
+                file_paths = (
+                    group.get("files")
+                    or group.get("file_path")
+                    or group.get("path")
+                    or []
+                )
+
+                if not isinstance(file_paths, (list, tuple)):
+                    file_paths = [file_paths]
+
+                for file_path in file_paths:
+                    rows.append([
+                        _clean(category),
+                        _clean(file_path),
+                        _clean(description),
+                    ])
+
+        if not rows:
+            rows.append([
+                "No file data returned by MobSF",
+                "",
+                "",
+            ])
+
+        table.fill(rows)
+
+
+    def _fill_ios_raw_json(self, ctx: dict) -> None:
+        """Display the complete MobSF iOS report as formatted JSON."""
+
+        try:
+            formatted_json = json.dumps(
+                ctx,
+                indent=4,
+                ensure_ascii=False,
+                default=str,
+            )
+        except (TypeError, ValueError) as exc:
+            formatted_json = json.dumps(
+                {
+                    "error": "Unable to format the MobSF report",
+                    "details": str(exc),
+                },
+                indent=4,
+            )
+
+        self.ios_raw_json.setPlainText(formatted_json)
+
+
 
     def _export(self) -> None:
         if not self._hash:
             return
+
+        default_name = f"{self._hash}.json"
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export SAST Report",
+            default_name,
+            "JSON Reports (*.json)",
+        )
+
+        if not file_path:
+            return
+
+        if not file_path.lower().endswith(".json"):
+            file_path += ".json"
+
+        scan_hash = self._hash
         self.host.submit(
-            lambda: self.host.engine("sast").export(self._hash),
-            on_result=lambda d: self.host.status(f"Report exported: {d.get('report')}", 8000),
-            on_error=lambda e: self.host.status(f"Export failed: {e}", 8000),
+            lambda: self.host.engine("sast").export(scan_hash, file_path),
+            on_result=lambda d: self.host.status(
+                f"Report exported: {d.get('report')}", 8000
+            ),
+            on_error=lambda e: self.host.status(
+                f"Export failed: {e}", 8000
+            ),
         )
 
     # -- table population ------------------------------------------------
@@ -426,14 +1770,32 @@ class SASTView(QWidget):
             rows.append([p, "abused", ""])
         self.t_malware.fill(rows, sev_col=1)
 
+
     def _fill_strings(self, ctx: dict) -> None:
-        strings = ctx.get("strings") or {}
+        strings = ctx.get("strings") or []
         rows = []
-        for source in ("strings_apk_res", "strings_so", "strings_code"):
-            for s in (strings.get(source) or [])[:1500]:
-                val = s if isinstance(s, str) else next(iter(s.values()), "") if isinstance(s, dict) else str(s)
-                rows.append([source.replace("strings_", ""), _clean(val)[:200]])
+
+        if isinstance(strings, dict):
+            # Android report format
+            for source in ("strings_apk_res", "strings_so", "strings_code"):
+                for s in (strings.get(source) or [])[:1500]:
+                    val = (
+                        s if isinstance(s, str)
+                        else next(iter(s.values()), "") if isinstance(s, dict)
+                        else str(s)
+                    )
+                    rows.append([
+                        source.replace("strings_", ""),
+                        _clean(val)[:200],
+                    ])
+
+        elif isinstance(strings, list):
+            # iOS report format
+            for s in strings[:1500]:
+                rows.append(["iOS", _clean(s)[:200]])
+
         self.t_strings.fill(rows)
+
 
     def _fill_trackers(self, ctx: dict) -> None:
         rows = [

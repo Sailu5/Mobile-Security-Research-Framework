@@ -1,33 +1,82 @@
+
 /*
  * msrf :: anti-frida-bypass
  * Hides common Frida/debugger detection signals for authorised testing.
  */
+
 Java.perform(function () {
-    function log(m) { send({ tag: 'anti-frida-bypass', msg: m }); }
+    function log(m) {
+        send({
+            tag: 'anti-frida-bypass',
+            msg: m
+        });
+    }
+
+    // 1. Debugger detection bypass
     try {
         var Debug = Java.use('android.os.Debug');
+
         Debug.isDebuggerConnected.implementation = function () {
-            log('Debug.isDebuggerConnected -> false'); return false;
+            log('Debug.isDebuggerConnected -> false');
+            return false;
         };
-    } catch (e) {}
+    } catch (e) {
+        log('Debug hook error: ' + e);
+    }
+
+    // 2. File-based detection bypass
     try {
         var File = Java.use('java.io.File');
+
+        // Save the original method before replacing it
+        var originalExists = File.exists;
+
         File.exists.implementation = function () {
-            var p = this.getAbsolutePath();
-            if (p.indexOf('frida') !== -1 || p.indexOf('/proc/') !== -1) {
-                log('File.exists("' + p + '") -> false'); return false;
+            var path = this.getAbsolutePath();
+
+            if (
+                path.indexOf('frida') !== -1 ||
+                path.indexOf('/proc/') !== -1
+            ) {
+                log('File.exists("' + path + '") -> false');
+                return false;
             }
-            return this.exists();
+
+            // Call the original method, not the replacement
+            return originalExists.call(this);
         };
-    } catch (e) {}
+    } catch (e) {
+        log('File.exists hook error: ' + e);
+    }
+
+    // 3. Runtime command detection bypass
     try {
         var Runtime = Java.use('java.lang.Runtime');
-        Runtime.exec.overload('java.lang.String').implementation = function (c) {
-            if (c && (c.indexOf('frida') !== -1 || c.indexOf('ps') !== -1)) {
-                log('Runtime.exec("' + c + '") blocked'); return this.exec('echo');
+
+        // Save the original overload before replacing it
+        var originalExec =
+            Runtime.exec.overload('java.lang.String');
+
+        originalExec.implementation = function (command) {
+            if (
+                command &&
+                (
+                    command.indexOf('frida') !== -1 ||
+                    command.indexOf('ps') !== -1
+                )
+            ) {
+                log('Runtime.exec("' + command + '") blocked');
+
+                // Use the original overload to execute the fallback
+                return originalExec.call(this, 'echo');
             }
-            return this.exec(c);
+
+            // Call the original overload for normal commands
+            return originalExec.call(this, command);
         };
-    } catch (e) {}
+    } catch (e) {
+        log('Runtime.exec hook error: ' + e);
+    }
+
     log('Anti-Frida/debugger bypass installed');
 });

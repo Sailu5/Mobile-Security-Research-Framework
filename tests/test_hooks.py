@@ -124,3 +124,14 @@ def test_test_accepts_raw_source_on_simulator(engine):
                       device_id="sim")
     assert res["loaded"] is True
     assert res["simulated"] is True
+
+def test_mobsf_rpc_source_has_expected_exports():
+    from msrf.engines.hooks import _MOBSF_RPC_SOURCE
+
+    assert "rpc.exports" in _MOBSF_RPC_SOURCE
+    assert "getLoadedClasses" in _MOBSF_RPC_SOURCE
+    assert "getMethods" in _MOBSF_RPC_SOURCE
+    assert "getImplementations" in _MOBSF_RPC_SOURCE
+
+    assert "getAllMethods" not in _MOBSF_RPC_SOURCE
+    assert "getAllImplementations" not in _MOBSF_RPC_SOURCE

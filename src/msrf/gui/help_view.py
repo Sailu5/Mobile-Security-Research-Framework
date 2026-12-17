@@ -29,9 +29,7 @@ HELP_HTML = """
 </style>
 
 <h1>Mobile Security Research Framework <small>{version}</small></h1>
-<p>A self-contained Mobile &amp; IoT SAST / DAST / penetration-testing toolkit.
-Everything it needs is bundled: MobSF, a Java runtime, jadx, adb, Frida,
-frida-server, mitmproxy and objection. No install, no server, no login.</p>
+
 
 <div class="note"><b>Authorised testing only.</b> Use msrf only on applications,
 devices and networks you own or are explicitly permitted to test.</div>
@@ -49,9 +47,7 @@ devices and networks you own or are explicitly permitted to test.</div>
   <li><b>One-Step Assessment</b> (Static tab) scans an app, collects its findings and
       generates a report in a single click. Every task the app runs is recorded on the
       <b>Activity</b> tab with its Output, Log and Parameters.</li>
-  <li><b>Dynamic / Proxy / Network / IoT</b>: device instrumentation, traffic
-      interception (including WireGuard), interception-network setup, and nmap /
-      binwalk recon.</li>
+
 </ol>
 
 <h2>Connection information</h2>

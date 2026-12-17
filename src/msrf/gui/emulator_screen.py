@@ -107,19 +107,43 @@ class EmulatorScreen(QWidget):
         except Exception:
             return which("adb")
 
-    def _refresh_devices(self) -> None:
-        adb = self._adb()
-        self.device.clear()
-        if not adb:
-            return
-        try:
-            out = subprocess.run([adb, "devices"], capture_output=True, text=True, timeout=10, **NO_WINDOW)
+
+    def _refresh_devices(self):
+        """Discover ADB devices in a background worker."""
+
+        def work():
+            adb = self._adb()
+            if not adb:
+                return []
+
+            out = subprocess.run(
+                [adb, "devices"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                **NO_WINDOW,
+            )
+
+            devices = []
             for line in out.stdout.splitlines()[1:]:
                 parts = line.split()
                 if len(parts) >= 2 and parts[1] == "device":
-                    self.device.addItem(parts[0], parts[0])
-        except Exception:
-            pass
+                    devices.append(parts[0])
+
+            return devices
+
+        self.host.submit(
+            work,
+            on_result=self._populate_devices,
+            quiet=True,
+        )
+
+    def _populate_devices(self, devices):
+        """Update the device selector on the GUI thread."""
+        self.device.clear()
+
+        for serial in devices:
+            self.device.addItem(serial, serial)
 
     def _current_serial(self) -> str | None:
         return self.device.currentData()

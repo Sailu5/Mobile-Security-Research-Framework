@@ -1,13 +1,13 @@
-"""msrf: a unified, cross-platform Mobile & IoT SAST/DAST/pentest toolkit.
+"""msrf: a unified, cross-platform Android Mobile Security SAST/DAST/pentest toolkit.
 
-msrf wraps and orchestrates best-in-class security engines behind a single
+msrf wraps and orchestrates security engines behind a single
 CLI and an MCP (Model Context Protocol) server:
 
     * SAST / DAST   -> MobSF
     * Instrumentation -> Frida
     * Runtime exploration -> objection
     * Traffic interception -> mitmproxy
-    * IoT / firmware -> nmap + binwalk
+    * Android emulator testing -> Android Emulator
 
 The design goal is extensibility: every capability is an :class:`Engine`
 registered in a central :data:`msrf.registry.registry`, so new engines can be

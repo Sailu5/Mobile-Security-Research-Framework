@@ -18,7 +18,7 @@ def test_version():
 def test_info_lists_engines():
     result = runner.invoke(app, ["info"])
     assert result.exit_code == 0
-    for name in ("sast", "hooks", "network", "iot", "proxy"):
+    for name in ("sast", "hooks", "network", "proxy"):
         assert name in result.stdout
 
 
