@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+
 from PyQt6 import sip
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (

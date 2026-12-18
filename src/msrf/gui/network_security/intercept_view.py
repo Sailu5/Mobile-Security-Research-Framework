@@ -22,8 +22,6 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-
-
 _API_TIMEOUT = 5.0
 
 
@@ -88,7 +86,11 @@ class InterceptAPIClient:
         )
 
         try:
-            with urllib.request.urlopen(
+            opener = urllib.request.build_opener(
+                urllib.request.HTTPHandler()
+            )
+
+            with opener.open(
                 request,
                 timeout=_API_TIMEOUT,
             ) as response:

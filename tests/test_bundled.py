@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from msrf import bundled
-from msrf.config import load_config
 import os
 
-
+from msrf import bundled
+from msrf.config import load_config
 
 
 def test_no_vendor_is_noop(tmp_path, monkeypatch):

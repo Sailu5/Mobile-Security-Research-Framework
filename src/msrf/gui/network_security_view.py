@@ -6,11 +6,11 @@ from __future__ import annotations
 from PyQt6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
 
 from .network_security.history_view import HistoryView
-from .network_security.proxy_view import ProxyView
-from .network_security.network_view import NetworkView
-from .network_security.planned_view import PlannedView
-from .network_security.repeater_view import RepeaterView
 from .network_security.intercept_view import InterceptView
+from .network_security.network_view import NetworkView
+from .network_security.proxy_view import ProxyView
+from .network_security.repeater_view import RepeaterView
+
 
 class NetworkSecurityView(QWidget):
     """Container for all Network Security features."""

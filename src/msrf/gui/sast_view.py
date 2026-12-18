@@ -8,9 +8,9 @@ so the UI stays smooth.
 """
 
 from __future__ import annotations
+
 import json
 import plistlib
-
 from typing import Any
 
 from PyQt6.QtCore import Qt
@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSplitter,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -32,7 +33,6 @@ from PyQt6.QtWidgets import (
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
-    QStackedWidget,
 )
 
 from . import theme
@@ -555,9 +555,7 @@ class SASTView(QWidget):
             entries = appsec.get(category) or []
 
             # MobSF normally returns a list, but handle unexpected values safely.
-            if isinstance(entries, dict):
-                entries = [entries]
-            elif not isinstance(entries, (list, tuple)):
+            if isinstance(entries, dict) or not isinstance(entries, (list, tuple)):
                 entries = [entries]
 
             for entry in entries:
@@ -742,7 +740,7 @@ class SASTView(QWidget):
         if isinstance(url_types, dict):
             url_types = [url_types]
 
-        for index, url_type in enumerate(url_types):
+        for url_type in url_types:
             if not isinstance(url_type, dict):
                 continue
 
@@ -923,9 +921,7 @@ class SASTView(QWidget):
 
         if isinstance(findings, dict):
             for category, items in findings.items():
-                if isinstance(items, dict):
-                    items = [items]
-                elif not isinstance(items, (list, tuple)):
+                if isinstance(items, dict) or not isinstance(items, (list, tuple)):
                     items = [items]
 
                 for item in items:
@@ -1030,9 +1026,7 @@ class SASTView(QWidget):
                 for category, items in (
                     list(findings.items()) if isinstance(findings, dict) else []
                 ):
-                    if isinstance(items, dict):
-                        items = [items]
-                    elif not isinstance(items, (list, tuple)):
+                    if isinstance(items, dict) or not isinstance(items, (list, tuple)):
                         items = [items]
 
                     for item in items:

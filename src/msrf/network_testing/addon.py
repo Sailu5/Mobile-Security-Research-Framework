@@ -7,16 +7,17 @@ Binary bodies are not stored.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import re
-import asyncio
-import threading
 import secrets
-from datetime import datetime, timezone
+import threading
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from msrf.network_testing.control_server import ControlServer
 
+from msrf.network_testing.control_server import ControlServer
 
 _SENSITIVE_NAMES = {
     "authorization", "proxy-authorization", "cookie", "set-cookie",
@@ -188,11 +189,10 @@ def _capture_body(message, mime_type: str) -> dict:
             text = getter(strict=False)
         else:
             raw = getattr(message, "raw_content", None) or b""
-            if isinstance(raw, str):
-                text = raw
-            else:
-                text = raw.decode("utf-8", errors="replace")
-
+            text = raw if isinstance(raw, str) else raw.decode(
+                "utf-8",
+                errors="replace",
+            )
         if text is None:
             text = ""
 
@@ -428,7 +428,7 @@ class MSRFTrafficAddon:
         # Preserve existing traffic logging.
         self._write_event({
             "event": "request",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "flow_id": str(flow.id),
             "method": request.method,
             "url": _redact_url(request.pretty_url),
@@ -459,7 +459,7 @@ class MSRFTrafficAddon:
             "flow": flow,
             "decision": decision,
             "action": "forward",
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(UTC).isoformat(),
         }
 
         self._pending[flow_id] = pending
@@ -473,7 +473,7 @@ class MSRFTrafficAddon:
                 timeout=self._intercept_timeout,
             )
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             # Fail open: forward if no decision arrives in time.
             pending["action"] = "forward"
 
@@ -578,10 +578,8 @@ class MSRFTrafficAddon:
             self._control_server = None
 
         if self._control_file is not None:
-            try:
+            with contextlib.suppress(OSError):
                 self._control_file.unlink(missing_ok=True)
-            except OSError:
-                pass
 
     def response(self, flow) -> None:
         """Record an HTTP response, including its textual body."""
@@ -601,7 +599,7 @@ class MSRFTrafficAddon:
 
         self._write_event({
             "event": "response",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "flow_id": str(flow.id),
             "method": request.method,
             "url": _redact_url(request.pretty_url),
@@ -618,7 +616,7 @@ class MSRFTrafficAddon:
     def error(self, flow) -> None:
         self._write_event({
             "event": "error",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "flow_id": str(flow.id),
             "url": _redact_url(flow.request.pretty_url),
             "error": str(flow.error) if flow.error else "Unknown flow error",

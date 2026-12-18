@@ -27,6 +27,34 @@ https://github.com/Sailu5/Mobile-Security-Research-Framework
 https://github.com/keyuraghao/Mobile-Security-Research-Framework
 
 ---
+## Screenshots
+
+### Dashboard
+![MSRF Dashboard](docs/screenshots/1_Dashboard.png)
+
+### Static Application Security Testing (SAST)
+![SAST Findings](docs/screenshots/2_sast_findings.png)
+
+### Frida Hooks
+![Frida Hooks](docs/screenshots/5_frida_hooks.png)
+
+### Dynamic Application Security Testing (DAST)
+![DAST](docs/screenshots/6_dast.png)
+
+### Emulator
+![Emulator](docs/screenshots/7_emulator.png)
+
+### Application Data
+![Application Data](docs/screenshots/8_AppData.png)
+
+### Network Security - HTTP History
+![HTTP History](docs/screenshots/8_history.png)
+
+### Findings
+![Findings](docs/screenshots/9_findings.png)
+
+### Help
+![Help](docs/screenshots/10_help.png)
 
 ## Key Features
 

@@ -6,7 +6,7 @@ a table picker and a rows grid; shared_prefs XML shows key/value/type rows;
 other files show a text or hex preview.
 """
 from __future__ import annotations
-from .. import device as dev
+
 from typing import Any
 
 from PyQt6.QtCore import Qt
@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from .. import device as dev
 from .sast_view import _Table
 
 

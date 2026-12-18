@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+
 import pytest
 
 # The GUI is optional; skip cleanly if PyQt6 isn't installed.
@@ -387,7 +388,11 @@ def test_dashboard_shows_engines_and_finding_charts(qapp, tmp_path):
     # feed known engine + findings data straight into the fill path
     dash._fill({
         "engines": {"sast": {"ready": True, "details": {"x": 1}},
-                        "network Security": {"ready": False, "details": {"error": "not configured"}}},
+                        "network Security": {
+                            "ready": False,
+                            "details": {"error": "not configured"}
+                            },
+                        },
         "findings": [
             {"severity": "high", "source": "sast"},
             {"severity": "high", "source": "sast"},

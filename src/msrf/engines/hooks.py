@@ -18,8 +18,6 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from django.db.models import manager
-
 from ..config import Config
 from ..exceptions import EngineError, ToolNotFoundError
 from ..registry import register

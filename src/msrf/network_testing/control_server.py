@@ -6,8 +6,9 @@ from __future__ import annotations
 import hmac
 import json
 import threading
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable
+from typing import Any
 
 
 class _ControlHTTPServer(ThreadingHTTPServer):
@@ -86,7 +87,7 @@ class ControlServer:
                     try:
                         length = int(raw_length)
                     except (TypeError, ValueError):
-                        raise ValueError("Invalid Content-Length.")
+                        raise ValueError("Invalid Content-Length.") from None
 
                     if length < 0 or length > 1_048_576:
                         raise ValueError("Request body is too large.")
@@ -97,7 +98,7 @@ class ControlServer:
                     try:
                         payload = json.loads(self.rfile.read(length))
                     except (UnicodeDecodeError, json.JSONDecodeError):
-                        raise ValueError("Request body must contain valid JSON.")
+                        raise ValueError("Request body must contain valid JSON.") from None
 
                     if not isinstance(payload, dict):
                         raise ValueError("JSON body must be an object.")

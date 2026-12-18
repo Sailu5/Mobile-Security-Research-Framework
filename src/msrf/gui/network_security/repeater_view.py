@@ -9,7 +9,7 @@ import time
 from typing import Any
 
 import httpx
-
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QComboBox,
     QGroupBox,
@@ -23,9 +23,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from PyQt6.QtCore import Qt
 from msrf.network_testing.addon import _redact_headers
-
 
 _MAX_RESPONSE_BYTES = 1024 * 1024
 _TIMEOUT_SECONDS = 30.0
@@ -105,51 +103,50 @@ def send_http_request(
         follow_redirects=True,
         verify=True,
         trust_env=False,
-    ) as client:
-        with client.stream(
-            method,
-            str(parsed_url),
-            headers=clean_headers,
-            content=body.encode("utf-8") if body else None,
-        ) as response:
-            for chunk in response.iter_bytes():
-                remaining = _MAX_RESPONSE_BYTES - len(response_body)
+    ) as client, client.stream(
+        method,
+        str(parsed_url),
+        headers=clean_headers,
+        content=body.encode("utf-8") if body else None,
+    ) as response:
+        for chunk in response.iter_bytes():
+            remaining = _MAX_RESPONSE_BYTES - len(response_body)
 
-                if remaining <= 0:
-                    truncated = True
-                    break
+            if remaining <= 0:
+                truncated = True
+                break
 
-                response_body.extend(chunk[:remaining])
+            response_body.extend(chunk[:remaining])
 
-                if len(chunk) > remaining:
-                    truncated = True
-                    break
+            if len(chunk) > remaining:
+                truncated = True
+                break
 
-            try:
-                decoded_body = response_body.decode(
-                    response.encoding or "utf-8",
-                    errors="replace",
-                )
-            except LookupError:
-                decoded_body = response_body.decode(
-                    "utf-8",
-                    errors="replace",
-                )
+        try:
+            decoded_body = response_body.decode(
+                response.encoding or "utf-8",
+                errors="replace",
+            )
+        except LookupError:
+            decoded_body = response_body.decode(
+                "utf-8",
+                errors="replace",
+            )
 
-            result = {
-                "status_code": response.status_code,
-                "reason": response.reason_phrase,
-                "headers": _redact_response_headers(
-                    dict(response.headers)
-                ),
-                "body": decoded_body,
-                "truncated": truncated,
-                "duration_ms": round(
-                    (time.perf_counter() - started) * 1000,
-                    2,
-                ),
-                "final_url": str(response.url),
-            }
+        result = {
+            "status_code": response.status_code,
+            "reason": response.reason_phrase,
+            "headers": _redact_response_headers(
+                dict(response.headers)
+            ),
+            "body": decoded_body,
+            "truncated": truncated,
+            "duration_ms": round(
+                (time.perf_counter() - started) * 1000,
+                2,
+            ),
+            "final_url": str(response.url),
+        }
 
     return result
 

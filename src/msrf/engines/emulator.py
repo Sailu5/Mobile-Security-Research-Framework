@@ -27,7 +27,6 @@ import os
 import time
 from pathlib import Path
 from typing import Any
-from unittest import result
 
 from ..config import Config
 from ..exceptions import CommandError, EngineError

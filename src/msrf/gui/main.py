@@ -13,7 +13,7 @@ import json
 import sys
 from collections.abc import Callable
 from typing import Any
-from .network_security_view import NetworkSecurityView
+
 from PyQt6.QtCore import Qt, QThreadPool, QTimer
 from PyQt6.QtGui import QAction, QFont
 from PyQt6.QtWidgets import (
@@ -23,7 +23,6 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
@@ -48,9 +47,11 @@ from .findings_view import FindingsView
 from .help_view import HelpView
 from .hooks_view import HooksView
 from .icon import app_icon
+from .network_security_view import NetworkSecurityView
 from .sast_view import SASTView
 from .settings_view import SettingsView
 from .worker import Worker
+
 
 class OutputPane(QPlainTextEdit):
     """Read-only monospace log pane."""

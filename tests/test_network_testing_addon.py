@@ -1,11 +1,11 @@
 
-from ast import Add
-import json
 import asyncio
+import json
 import threading
 from types import SimpleNamespace
 
 from msrf.network_testing.addon import MSRFTrafficAddon
+
 
 def run_request(addon, flow):
     asyncio.run(addon.request(flow))

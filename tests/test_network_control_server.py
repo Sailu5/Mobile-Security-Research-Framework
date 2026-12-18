@@ -1,13 +1,11 @@
 
+import asyncio
 import json
 import urllib.error
 import urllib.request
 
-import asyncio
-
 from msrf.network_testing.addon import MSRFTrafficAddon
 from msrf.network_testing.control_server import ControlServer
-
 
 TOKEN = "test-msrf-token"
 

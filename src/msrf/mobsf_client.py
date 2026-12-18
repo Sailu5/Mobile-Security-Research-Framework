@@ -23,7 +23,13 @@ class MobSFClient:
         timeout: Per-request timeout in seconds.
     """
 
-    def __init__(self, base_url: str, api_key: str, timeout: float = 300.0,engine: str = "sast") -> None:
+    def __init__(
+            self,
+            base_url: str,
+            api_key: str,
+            timeout: float = 300.0,
+            engine: str = "sast",
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.engine = engine

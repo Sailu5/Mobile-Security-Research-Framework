@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -81,8 +83,6 @@ class TrafficHistory:
         )
         return entries[: self.limit]
 
-from collections import OrderedDict
-
 
 class SessionTrafficHistory:
     """Maintain bounded HTTP history in memory for one GUI session."""
@@ -99,10 +99,8 @@ class SessionTrafficHistory:
         self._pending = b""
 
         # Ignore events from previous application sessions.
-        try:
+        with contextlib.suppress(OSError):
             self._offset = self.event_file.stat().st_size
-        except OSError:
-            pass
 
     def poll(self) -> list[dict[str, Any]]:
         """Read new events and return the current session history."""
@@ -123,6 +121,8 @@ class SessionTrafficHistory:
                 self._offset = stream.tell()
 
         except OSError:
+            with contextlib.suppress(OSError):
+                self._offset = self.event_file.stat().st_size
             return self.load()
 
         data = self._pending + chunk

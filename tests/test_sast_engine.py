@@ -3,9 +3,9 @@
 import pytest
 
 from msrf import mobsf_direct
-from msrf.exceptions import EngineError
 from msrf.config import load_config
 from msrf.engines.sast import SASTEngine
+from msrf.exceptions import EngineError
 
 
 def test_scan_saves_report_and_returns_summary(tmp_path, monkeypatch):

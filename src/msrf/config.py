@@ -179,7 +179,15 @@ PERSISTED_FIELDS: dict[str, list[str]] = {
               "api_only", "disable_authentication", "async_analysis",
               "domain_malware_scan", "vt_enabled"],
     "proxy": ["listen_host", "listen_port", "mode", "wireguard_port", "web_port"],
-    "emulator": ["sdk_root", "avd_name", "api_level", "image_type", "abi", "headless", "boot_timeout"],
+    "emulator": [
+        "sdk_root",
+        "avd_name",
+        "api_level",
+        "image_type",
+        "abi",
+        "headless",
+        "boot_timeout"
+    ],
 }
 
 
